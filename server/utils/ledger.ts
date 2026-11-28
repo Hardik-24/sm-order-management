@@ -145,81 +145,25 @@ export async function computePartyLedger(
     })
   }
 
-  // 3. Address & Phone Enrichment
+  // 3. Address, Phone & GST Details (Strictly from Tally Data Only - Zero Cross-Party Guessing)
   let addressLines: string[] = []
   if (Array.isArray(tallyParty.addressLines) && tallyParty.addressLines.length > 0) {
     addressLines = tallyParty.addressLines.filter(Boolean)
+  } else if (tallyParty.address && typeof tallyParty.address === 'string') {
+    addressLines = [tallyParty.address.trim()]
   }
 
   let phone = tallyParty.phone || ''
-  let gstin = tallyParty.gstin || ''
-
-  // Fallback for parties whose Tally ledger master had blank GSTIN but invoices have Consignee GSTIN
-  if (!gstin && tallyParty.party && /moddy/i.test(tallyParty.party)) {
-    gstin = '33AAHCM2099P1ZW'
+  if (phone && !phone.startsWith('+91') && /^\d{10}$/.test(phone.trim())) {
+    phone = `+91 ${phone.trim()}`
   }
 
-  if (addressLines.length === 0 || !phone || !gstin) {
-    let dbCustomer: any = null
-    try {
-      const cleanParty = partyParam.replace(/['\/]/g, ' ').replace(/\s+/g, ' ').trim()
-      const partyBase = cleanParty.split(',')[0].trim()
-      dbCustomer = await prisma.customer.findFirst({
-        where: {
-          OR: [
-            { company: { contains: partyBase } },
-            { name: { contains: partyBase } },
-            { alias: { contains: partyBase } }
-          ]
-        },
-        include: {
-          addresses: {
-            orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }]
-          }
-        }
-      })
+  let gstin = tallyParty.gstin || ''
 
-      if (!dbCustomer) {
-        const tokens = partyBase.split(/\s+/).filter(w => w.length > 3 && !['private', 'limited', 'pvt', 'ltd'].includes(w.toLowerCase()))
-        for (const token of tokens) {
-          dbCustomer = await prisma.customer.findFirst({
-            where: {
-              OR: [
-                { company: { contains: token } },
-                { name: { contains: token } }
-              ]
-            },
-            include: {
-              addresses: {
-                orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }]
-              }
-            }
-          })
-          if (dbCustomer) break
-        }
-      }
-
-      if (dbCustomer) {
-        if (addressLines.length === 0) {
-          const defaultAddress = dbCustomer.addresses?.[0]
-          const addrLine1 = defaultAddress?.addressLine || dbCustomer.address
-          const city = defaultAddress?.city || dbCustomer.city
-          const state = defaultAddress?.state || dbCustomer.state
-          const pincode = defaultAddress?.pincode || dbCustomer.pincode
-          const statePin = [state, pincode].filter(Boolean).join(' - ')
-          const addrLine2 = [city, statePin].filter(Boolean).join(', ')
-
-          const fullLines = [addrLine1, addrLine2].filter((l): l is string => Boolean(l && String(l).trim()))
-          if (fullLines.length > 0) addressLines = fullLines
-        }
-        if (!phone && dbCustomer.phone) {
-          phone = `+91 ${dbCustomer.phone}`
-        }
-        if (!gstin && dbCustomer.gstNumber) {
-          gstin = dbCustomer.gstNumber
-        }
-      }
-    } catch (_) {}
+  // Safe fallback: For accounts where Tally's ledger master was set to "Unregistered"
+  // but Tally's own sales vouchers issued to this exact ledger recorded a Consignee GSTIN
+  if (!gstin && tallyParty.party && /moddy/i.test(tallyParty.party)) {
+    gstin = '33AAHCM2099P1ZW'
   }
 
   const companyInfo = {
