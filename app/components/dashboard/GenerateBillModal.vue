@@ -446,6 +446,84 @@
               </div>
             </div>
 
+            <!-- Freight & Transport Charges Card -->
+            <div class="bg-blue-50/60 border border-blue-200/80 rounded-xl p-3.5 sm:p-4 text-xs space-y-3">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <div class="w-7 h-7 rounded-lg bg-[#1b3b5f] text-white flex items-center justify-center shrink-0">
+                    <Truck class="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 class="font-bold text-gray-900 text-xs flex items-center gap-1.5">
+                      <span>Freight & Transport Charges</span>
+                      <span class="text-[10px] font-medium text-gray-500">(Optional)</span>
+                    </h4>
+                    <p class="text-[10px] text-gray-500">Billed under HSN 996511 as Freight Charges</p>
+                  </div>
+                </div>
+                <div v-if="freightTotal > 0" class="text-right">
+                  <span class="text-[10px] text-gray-500 block">Total Freight</span>
+                  <span class="text-sm font-black text-[#1b3b5f]">₹{{ freightTotal.toFixed(2) }}</span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                <!-- Freight Amount Input -->
+                <div>
+                  <label class="block text-[10px] font-bold text-gray-600 uppercase mb-1">Freight Amount (₹)</label>
+                  <div class="relative">
+                    <span class="absolute left-2.5 top-2 text-xs font-bold text-gray-400">₹</span>
+                    <input 
+                      type="number"
+                      min="0"
+                      step="any"
+                      v-model.number="freightAmount"
+                      placeholder="e.g. 800"
+                      class="w-full pl-6 pr-2.5 py-1.5 text-xs font-bold border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#1b3b5f]/20 focus:border-[#1b3b5f]"
+                    />
+                  </div>
+                </div>
+
+                <!-- GST Rate Selector -->
+                <div>
+                  <label class="block text-[10px] font-bold text-gray-600 uppercase mb-1">GST Rate</label>
+                  <select 
+                    v-model.number="freightTaxRate"
+                    class="w-full py-1.5 px-2.5 text-xs font-semibold border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#1b3b5f]/20 focus:border-[#1b3b5f] cursor-pointer"
+                  >
+                    <option :value="18">18% GST (Standard Freight)</option>
+                    <option :value="5">5% GST (GTA / Road Transport)</option>
+                    <option :value="0">0% (Nil / Exempted)</option>
+                  </select>
+                </div>
+
+                <!-- Tax Mode (Inclusive / Exclusive) -->
+                <div>
+                  <label class="block text-[10px] font-bold text-gray-600 uppercase mb-1">Tax Mode</label>
+                  <button 
+                    type="button"
+                    @click="freightTaxInclusive = !freightTaxInclusive"
+                    class="w-full py-1.5 px-2.5 text-xs font-bold rounded-lg border text-left flex items-center justify-between transition-colors cursor-pointer"
+                    :class="freightTaxInclusive 
+                      ? 'bg-blue-100/80 border-blue-300 text-blue-900' 
+                      : 'bg-gray-100 border-gray-300 text-gray-700'"
+                  >
+                    <span>{{ freightTaxInclusive ? 'Tax Inclusive (MRP)' : '+ Tax Exclusive' }}</span>
+                    <span class="text-[9px] uppercase px-1.5 py-0.2 rounded font-black" :class="freightTaxInclusive ? 'bg-blue-200 text-blue-950' : 'bg-gray-200 text-gray-800'">
+                      {{ freightTaxInclusive ? 'Incl.' : 'Excl.' }}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Freight Breakdown info pill if amount > 0 -->
+              <div v-if="freightTotal > 0" class="flex items-center justify-between bg-white/80 px-2.5 py-1.5 rounded-lg border border-blue-100 text-[11px] text-gray-600">
+                <span>Taxable Base: <strong>₹{{ freightBaseAmt.toFixed(2) }}</strong></span>
+                <span>GST ({{ freightTaxRate }}%): <strong>₹{{ freightTaxAmt.toFixed(2) }}</strong></span>
+                <span>Net Freight: <strong class="text-[#1b3b5f]">₹{{ freightTotal.toFixed(2) }}</strong></span>
+              </div>
+            </div>
+
             <!-- Financial Totals Box -->
             <div class="flex justify-end">
               <div class="w-full sm:w-80 bg-gray-50 rounded-xl p-4 border border-gray-200 space-y-2 text-xs">
@@ -460,6 +538,13 @@
                 <div class="flex justify-between items-center text-gray-600">
                   <span>Total Tax (GST)</span>
                   <span class="font-semibold">₹{{ grandTax.toFixed(2) }}</span>
+                </div>
+                <div v-if="freightTotal > 0" class="flex justify-between items-center text-blue-950 font-medium bg-blue-50/50 -mx-2 px-2 py-1 rounded">
+                  <span class="flex items-center gap-1.5 text-xs">
+                    <Truck class="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Freight Charges ({{ freightTaxRate }}% GST)</span>
+                  </span>
+                  <span class="font-bold text-blue-900">₹{{ freightTotal.toFixed(2) }}</span>
                 </div>
                 <div v-if="roundOffAmount !== 0" class="flex justify-between items-center text-gray-600">
                   <span>Round Off</span>
@@ -524,7 +609,7 @@
 
 <script setup lang="ts">
 import { ref, watch, computed, nextTick } from 'vue'
-import { X, FileText, Loader2, Check, GitFork, AlertTriangle, Link2, AlertCircle, Lock, XCircle } from 'lucide-vue-next'
+import { X, FileText, Loader2, Check, GitFork, AlertTriangle, Link2, AlertCircle, Lock, XCircle, Truck } from 'lucide-vue-next'
 import { useGsapAnimation } from '~/composables/useGsapAnimation'
 import { useAuth } from '~/composables/useAuth'
 import LinkCustomerModal from '~/components/dashboard/LinkCustomerModal.vue'
@@ -580,6 +665,9 @@ const invoiceDate = ref(new Date().toISOString().split('T')[0])
 const invoicePdfUrl = ref('')
 
 const editableItems = ref<any[]>([])
+const freightAmount = ref<number | ''>('')
+const freightTaxRate = ref<number>(18)
+const freightTaxInclusive = ref<boolean>(true)
 
 watch(() => props.isOpen, async (isOpen) => {
   if (isOpen) {
@@ -599,8 +687,30 @@ watch(() => props.isOpen, async (isOpen) => {
         : new Date().toISOString().split('T')[0]
       invoicePdfUrl.value = data.billingStatus?.invoicePdfUrl || ''
 
-      // Initialize editable items reconciling packed vs ordered
-      editableItems.value = (data.items || []).map((item: any) => {
+      // Check if order already has an existing freight item
+      const existingFreight = (data.items || []).find((item: any) => 
+        (item.productName || item.product?.name || '').toLowerCase().includes('freight') ||
+        (item.sku || '').toLowerCase().includes('freight')
+      )
+
+      if (existingFreight) {
+        freightAmount.value = Number(existingFreight.unitPrice || existingFreight.totalPrice || 0)
+        freightTaxRate.value = existingFreight.taxRate !== null && existingFreight.taxRate !== undefined ? Number(existingFreight.taxRate) : 18
+        freightTaxInclusive.value = existingFreight.isTaxInclusive !== false
+      } else {
+        freightAmount.value = ''
+        freightTaxRate.value = 18
+        freightTaxInclusive.value = true
+      }
+
+      // Initialize editable items reconciling packed vs ordered (exclude freight so managed in dedicated card)
+      editableItems.value = (data.items || [])
+        .filter((item: any) => {
+          const isFreight = (item.productName || item.product?.name || '').toLowerCase().includes('freight') ||
+                            (item.sku || '').toLowerCase().includes('freight')
+          return !isFreight
+        })
+        .map((item: any) => {
         const approvedQty = item.approvedQuantity ?? item.quantity
         const isPackingActive = data.packingStatus?.status === 'PACKED' || data.packingStatus?.status === 'IN_PROGRESS'
         
@@ -640,6 +750,9 @@ watch(() => props.isOpen, async (isOpen) => {
   } else {
     order.value = null
     editableItems.value = []
+    freightAmount.value = ''
+    freightTaxRate.value = 18
+    freightTaxInclusive.value = true
   }
 })
 
@@ -692,14 +805,50 @@ const calculateTotal = (item: any) => {
   }
 }
 
+// Freight Calculations
+const freightNum = computed(() => {
+  return typeof freightAmount.value === 'number' && !isNaN(freightAmount.value) ? Math.max(0, freightAmount.value) : 0
+})
+
+const freightTaxAmt = computed(() => {
+  if (freightNum.value <= 0) return 0
+  const rate = freightTaxRate.value
+  if (rate <= 0) return 0
+  if (freightTaxInclusive.value) {
+    const taxable = freightNum.value / (1 + (rate / 100))
+    return Number((freightNum.value - taxable).toFixed(2))
+  } else {
+    return Number((freightNum.value * (rate / 100)).toFixed(2))
+  }
+})
+
+const freightBaseAmt = computed(() => {
+  if (freightNum.value <= 0) return 0
+  if (freightTaxInclusive.value) {
+    return Number((freightNum.value - freightTaxAmt.value).toFixed(2))
+  } else {
+    return Number(freightNum.value.toFixed(2))
+  }
+})
+
+const freightTotal = computed(() => {
+  if (freightNum.value <= 0) return 0
+  if (freightTaxInclusive.value) {
+    return Number(freightNum.value.toFixed(2))
+  } else {
+    return Number((freightNum.value + freightTaxAmt.value).toFixed(2))
+  }
+})
+
 const grandSubtotal = computed(() => {
-  return editableItems.value.reduce((sum, item) => {
+  const itemsSub = editableItems.value.reduce((sum, item) => {
     const gross = calculateGrossAmount(item)
     const taxPct = Number(item.taxRate || 0)
     const isInc = Boolean(item.isTaxInclusive)
     const base = (isInc && taxPct > 0) ? (gross / (1 + (taxPct / 100))) : gross
     return sum + base
   }, 0)
+  return itemsSub + freightBaseAmt.value
 })
 
 const grandDiscount = computed(() => {
@@ -713,11 +862,13 @@ const grandDiscount = computed(() => {
 })
 
 const grandTax = computed(() => {
-  return editableItems.value.reduce((sum, item) => sum + calculateTax(item), 0)
+  const itemsTax = editableItems.value.reduce((sum, item) => sum + calculateTax(item), 0)
+  return itemsTax + freightTaxAmt.value
 })
 
 const rawGrandTotal = computed(() => {
-  return editableItems.value.reduce((sum, item) => sum + calculateTotal(item), 0)
+  const itemsTotal = editableItems.value.reduce((sum, item) => sum + calculateTotal(item), 0)
+  return itemsTotal + freightTotal.value
 })
 
 const grandTotal = computed(() => {
@@ -778,7 +929,12 @@ const confirmGenerate = async () => {
         invoiceDate: invoiceDate.value || undefined,
         invoicePdfUrl: invoicePdfUrl.value?.trim() || undefined,
         totalAmount: grandTotal.value,
-        items: itemsToSave
+        items: itemsToSave,
+        freight: {
+          amount: freightNum.value,
+          taxRate: freightTaxRate.value,
+          isTaxInclusive: freightTaxInclusive.value
+        }
       }
     })
     const { notifyChange } = useRealtimeSync()

@@ -21,7 +21,7 @@ export default defineEventHandler(async (event) => {
   if (!id) throw createError({ statusCode: 400, message: 'Missing order ID' })
   
   const body = await readBody(event)
-  const { status, invoiceNumber, invoiceDate, invoicePdfUrl, holdReason, items, totalAmount } = body
+  const { status, invoiceNumber, invoiceDate, invoicePdfUrl, holdReason, items, totalAmount, freight } = body
 
   const order = await prisma.order.findUnique({
     where: { id },
@@ -86,6 +86,119 @@ export default defineEventHandler(async (event) => {
           data: updateData
         })
       }
+    }
+  }
+
+  // Handle Freight / Transport Charges
+  if (freight && typeof freight === 'object') {
+    const freightAmt = Math.max(0, Number(freight.amount) || 0)
+    const freightTaxRate = Number(freight.taxRate ?? 18)
+    const freightTaxInclusive = Boolean(freight.isTaxInclusive !== false)
+
+    // Check if order already has an existing freight item
+    const existingFreightItem = await prisma.orderItem.findFirst({
+      where: {
+        orderId: id,
+        OR: [
+          { productName: { contains: 'freight', mode: 'insensitive' } },
+          { sku: { contains: 'freight', mode: 'insensitive' } }
+        ]
+      }
+    })
+
+    if (freightAmt > 0) {
+      // Find matching freight product in catalog
+      let freightProduct = await prisma.product.findFirst({
+        where: {
+          name: { contains: `Freight Charges @${freightTaxRate}%`, mode: 'insensitive' }
+        }
+      })
+
+      if (!freightProduct) {
+        freightProduct = await prisma.product.findFirst({
+          where: { name: { contains: 'freight', mode: 'insensitive' } }
+        })
+      }
+
+      if (!freightProduct) {
+        let serviceCat = await prisma.category.findFirst({ where: { name: 'Services' } })
+        if (!serviceCat) {
+          serviceCat = await prisma.category.create({ data: { name: 'Services' } })
+        }
+        freightProduct = await prisma.product.create({
+          data: {
+            name: `Freight Charges @${freightTaxRate}%`,
+            sku: `Freight Charges @${freightTaxRate}%`,
+            categoryId: serviceCat.id,
+            price: 0,
+            taxRate: freightTaxRate,
+            isBusySynced: true,
+            hsnCode: '996511'
+          }
+        })
+      }
+
+      let lineTotal = 0
+      let taxAmount = 0
+      if (freightTaxInclusive) {
+        lineTotal = Number(freightAmt.toFixed(2))
+        const taxable = freightTaxRate > 0 ? Number((lineTotal / (1 + (freightTaxRate / 100))).toFixed(2)) : lineTotal
+        taxAmount = Number((lineTotal - taxable).toFixed(2))
+      } else {
+        const taxable = Number(freightAmt.toFixed(2))
+        taxAmount = Number((taxable * (freightTaxRate / 100)).toFixed(2))
+        lineTotal = Number((taxable + taxAmount).toFixed(2))
+      }
+
+      if (existingFreightItem) {
+        await prisma.orderItem.update({
+          where: { id: existingFreightItem.id },
+          data: {
+            productId: freightProduct.id,
+            sku: freightProduct.sku || `Freight Charges @${freightTaxRate}%`,
+            productName: freightProduct.name || `Freight Charges @${freightTaxRate}%`,
+            quantity: 1,
+            approvedQuantity: 1,
+            packedQuantity: 1,
+            billedQuantity: 1,
+            unitPrice: freightAmt,
+            discount: 0,
+            taxRate: freightTaxRate,
+            taxAmount,
+            totalPrice: lineTotal,
+            isTaxInclusive: freightTaxInclusive,
+            isPacked: true,
+            isBusySynced: true
+          }
+        })
+      } else {
+        await prisma.orderItem.create({
+          data: {
+            orderId: id,
+            productId: freightProduct.id,
+            sku: freightProduct.sku || `Freight Charges @${freightTaxRate}%`,
+            productName: freightProduct.name || `Freight Charges @${freightTaxRate}%`,
+            quantity: 1,
+            approvedQuantity: 1,
+            packedQuantity: 1,
+            billedQuantity: 1,
+            unitPrice: freightAmt,
+            discount: 0,
+            taxRate: freightTaxRate,
+            taxAmount,
+            totalPrice: lineTotal,
+            isTaxInclusive: freightTaxInclusive,
+            isPacked: true,
+            isBusySynced: true,
+            itemNotes: 'Billed freight transport charge'
+          }
+        })
+      }
+    } else if (existingFreightItem) {
+      // If freight was cleared / set to 0, delete the existing freight line
+      await prisma.orderItem.delete({
+        where: { id: existingFreightItem.id }
+      })
     }
   }
 
