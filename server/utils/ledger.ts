@@ -160,12 +160,6 @@ export async function computePartyLedger(
 
   let gstin = tallyParty.gstin || ''
 
-  // Safe fallback: For accounts where Tally's ledger master was set to "Unregistered"
-  // but Tally's own sales vouchers issued to this exact ledger recorded a Consignee GSTIN
-  if (!gstin && tallyParty.party && /moddy/i.test(tallyParty.party)) {
-    gstin = '33AAHCM2099P1ZW'
-  }
-
   const companyInfo = {
     name: 'SRI LAKSHMI PLYWOODS',
     tradeName: 'Trade Name : Silicon Marketing',
