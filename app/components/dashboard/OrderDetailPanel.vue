@@ -2602,10 +2602,13 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <!-- 2. Simple 3-Box Financial Breakdown (Taxable Sale, Purchase Cost, GST) -->
-              <div class="grid grid-cols-3 divide-x divide-gray-100 bg-white p-3 text-center border-b border-gray-200">
+              <!-- 2. Simple Financial Breakdown (Taxable Sale, Purchase Cost, GST, and optional Freight) -->
+              <div 
+                class="grid divide-x divide-gray-100 bg-white p-3 text-center border-b border-gray-200"
+                :class="marginData?.summary?.freightPretax > 0 ? 'grid-cols-4' : 'grid-cols-3'"
+              >
                 <div class="px-1.5 py-1">
-                  <span class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider block">Taxable Sale</span>
+                  <span class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider block">Products Sale</span>
                   <span class="text-xs sm:text-sm font-bold font-mono text-gray-900 mt-0.5 block truncate" :title="`Total invoice value with GST: ${formatPriceExact(marginData?.summary?.totalAmount)}`">
                     {{ formatPriceExact(marginData?.summary?.netSalePretax) }}
                   </span>
@@ -2615,6 +2618,13 @@ onUnmounted(() => {
                   <span class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider block">Purchase Cost</span>
                   <span class="text-xs sm:text-sm font-bold font-mono text-gray-700 mt-0.5 block truncate">
                     {{ marginData?.summary?.hasCostData ? formatPriceExact(marginData.summary.purchaseCost) : '—' }}
+                  </span>
+                </div>
+
+                <div v-if="marginData?.summary?.freightPretax > 0" class="px-1.5 py-1">
+                  <span class="text-[10px] font-semibold text-amber-600 uppercase tracking-wider block" title="Pass-through freight charges excluded from profit margin">Freight (Excl.)</span>
+                  <span class="text-xs sm:text-sm font-bold font-mono text-amber-700 mt-0.5 block truncate">
+                    {{ formatPriceExact(marginData?.summary?.freightPretax) }}
                   </span>
                 </div>
 
@@ -2662,13 +2672,16 @@ onUnmounted(() => {
                             {{ mItem.productName }}
                           </div>
                           <div class="flex items-center gap-1.5 mt-0.5 text-[10px] text-gray-500 flex-wrap">
-                            <span v-if="mItem.sku && mItem.sku.trim().toLowerCase() !== mItem.productName.trim().toLowerCase()" class="font-mono text-gray-600 bg-gray-100 px-1 py-0.1 rounded">
+                            <span v-if="mItem.isFreight" class="font-mono text-amber-700 bg-amber-50 border border-amber-200 px-1 py-0.2 rounded font-semibold text-[9px]">
+                              Transport / Freight (Pass-through)
+                            </span>
+                            <span v-else-if="mItem.sku && mItem.sku.trim().toLowerCase() !== mItem.productName.trim().toLowerCase()" class="font-mono text-gray-600 bg-gray-100 px-1 py-0.1 rounded">
                               {{ mItem.sku }}
                             </span>
                             <span v-if="mItem.taxRate" class="font-mono text-emerald-700">
                               GST {{ mItem.taxRate }}%
                             </span>
-                            <span v-if="mItem.costSource" class="font-mono text-slate-500 text-[9px]">
+                            <span v-if="mItem.costSource && !mItem.isFreight" class="font-mono text-slate-500 text-[9px]">
                               ({{ mItem.costSource }})
                             </span>
                           </div>
@@ -2691,7 +2704,10 @@ onUnmounted(() => {
 
                         <!-- Purchase Cost -->
                         <td class="px-2.5 sm:px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-xs">
-                          <template v-if="mItem.purchaseCost != null">
+                          <template v-if="mItem.isFreight">
+                            <span class="text-[10px] text-gray-400 italic font-sans">Pass-through</span>
+                          </template>
+                          <template v-else-if="mItem.purchaseCost != null">
                             <span class="font-bold text-gray-700 block">
                               {{ formatPriceExact(mItem.purchaseCost) }}
                             </span>
@@ -2709,7 +2725,12 @@ onUnmounted(() => {
 
                         <!-- Profit -->
                         <td class="px-2.5 sm:px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap text-xs">
-                          <template v-if="mItem.grossProfit != null">
+                          <template v-if="mItem.isFreight">
+                            <span class="inline-flex items-center gap-1 font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200" title="Pass-through transport charges are excluded from product profit margin">
+                              Pass-through
+                            </span>
+                          </template>
+                          <template v-else-if="mItem.grossProfit != null">
                             <span 
                               class="inline-flex items-center gap-1 font-mono font-bold text-[11px] px-1.5 py-0.5 rounded"
                               :class="mItem.grossProfit >= 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'"

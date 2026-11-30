@@ -635,10 +635,13 @@
                     </div>
                   </div>
 
-                  <!-- 2. Simple 3-Box Financial Breakdown (Pre-Tax In-Hand Comparison) -->
-                  <div class="grid grid-cols-3 divide-x divide-gray-100 bg-white p-3 text-center">
+                  <!-- 2. Simple Financial Breakdown (Pre-Tax In-Hand Comparison) -->
+                  <div 
+                    class="grid divide-x divide-gray-100 bg-white p-3 text-center"
+                    :class="voucherProfitability?.freightTaxable > 0 ? 'grid-cols-4' : 'grid-cols-3'"
+                  >
                     <div class="px-1.5 py-1">
-                      <span class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider block">Net Sale (Pre-Tax)</span>
+                      <span class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider block">Products Sale</span>
                       <span 
                         class="text-xs sm:text-sm font-bold font-mono text-gray-900 mt-0.5 block truncate"
                         :title="voucherProfitability?.totalSalesInclusive ? `Full invoice bill with GST: ${formatCurrency(voucherProfitability.totalSalesInclusive)}` : ''"
@@ -651,6 +654,13 @@
                       <span class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider block">Purchase Cost</span>
                       <span class="text-xs sm:text-sm font-bold font-mono text-gray-700 mt-0.5 block truncate">
                         {{ voucherProfitability?.hasCostData ? formatCurrency(voucherProfitability.totalCost) : '—' }}
+                      </span>
+                    </div>
+
+                    <div v-if="voucherProfitability?.freightTaxable > 0" class="px-1.5 py-1">
+                      <span class="text-[10px] font-semibold text-amber-600 uppercase tracking-wider block" title="Pass-through freight charges excluded from profit margin">Freight (Excl.)</span>
+                      <span class="text-xs sm:text-sm font-bold font-mono text-amber-700 mt-0.5 block truncate">
+                        {{ formatCurrency(voucherProfitability.freightTaxable) }}
                       </span>
                     </div>
 
@@ -732,7 +742,10 @@
                             {{ item.name }}
                           </div>
                           <div class="flex items-center gap-2 mt-0.5 text-[10px] text-gray-500 flex-wrap">
-                            <span v-if="item.sku && item.sku.trim().toLowerCase() !== (item.name || '').trim().toLowerCase()" class="font-mono text-gray-600">
+                            <span v-if="item.isFreight" class="font-mono text-amber-700 bg-amber-50 border border-amber-200 px-1 py-0.2 rounded font-semibold text-[9px]">
+                              Transport / Freight (Pass-through)
+                            </span>
+                            <span v-else-if="item.sku && item.sku.trim().toLowerCase() !== (item.name || '').trim().toLowerCase()" class="font-mono text-gray-600">
                               SKU: {{ item.sku }}
                             </span>
                             <span v-if="item.taxRate" class="font-mono text-emerald-700">
@@ -758,19 +771,31 @@
 
                         <!-- Cost (Sales Vouchers Only) -->
                         <td v-if="activeTab === 'sales'" class="px-2 sm:px-3 py-2.5 text-right font-mono text-gray-600 tabular-nums whitespace-nowrap text-xs">
-                          {{ item.costPrice != null ? formatPriceExact(item.costPrice) : '—' }}
+                          <template v-if="item.isFreight">
+                            <span class="text-[10px] text-gray-400 italic font-sans">Pass-through</span>
+                          </template>
+                          <template v-else-if="item.costPrice != null">
+                            {{ formatPriceExact(item.costPrice) }}
+                          </template>
+                          <span v-else class="text-gray-300">—</span>
                         </td>
 
                         <!-- Profit (Sales Vouchers Only) -->
                         <td v-if="activeTab === 'sales'" class="px-2.5 sm:px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap text-xs">
-                          <span 
-                            v-if="item.lineProfit != null" 
-                            class="inline-flex items-center gap-1 font-mono font-bold text-[11px] px-1.5 py-0.5 rounded"
-                            :class="item.lineProfit >= 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'"
-                            :title="item.lineMargin != null ? `+${formatPriceExact(item.lineProfit)} in-hand (${Number(item.lineMargin).toFixed(2)}% margin, excl. GST)` : ''"
-                          >
-                            {{ item.lineProfit >= 0 ? '+' : '' }}{{ formatPriceExact(item.lineProfit) }}
-                          </span>
+                          <template v-if="item.isFreight">
+                            <span class="inline-flex items-center gap-1 font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200" title="Pass-through freight charges are excluded from product profit margin">
+                              Pass-through
+                            </span>
+                          </template>
+                          <template v-else-if="item.lineProfit != null">
+                            <span 
+                              class="inline-flex items-center gap-1 font-mono font-bold text-[11px] px-1.5 py-0.5 rounded"
+                              :class="item.lineProfit >= 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'"
+                              :title="item.lineMargin != null ? `+${formatPriceExact(item.lineProfit)} in-hand (${Number(item.lineMargin).toFixed(2)}% margin, excl. GST)` : ''"
+                            >
+                              {{ item.lineProfit >= 0 ? '+' : '' }}{{ formatPriceExact(item.lineProfit) }}
+                            </span>
+                          </template>
                           <span v-else class="text-gray-300">—</span>
                         </td>
                       </tr>

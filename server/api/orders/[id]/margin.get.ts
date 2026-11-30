@@ -28,7 +28,11 @@ export default defineEventHandler(async (event) => {
                 sku: true,
                 costPrice: true,
                 price: true,
-                unit: true
+                unit: true,
+                hsnCode: true,
+                category: {
+                  select: { name: true }
+                }
               }
             }
           }
@@ -103,6 +107,24 @@ export default defineEventHandler(async (event) => {
       }
     }
 
+    const isFreightItem = (name?: string | null, sku?: string | null, categoryName?: string | null, hsn?: string | null) => {
+      const n = (name || '').toLowerCase()
+      const s = (sku || '').toLowerCase()
+      const c = (categoryName || '').toLowerCase()
+      const h = (hsn || '').trim()
+      return (
+        n.includes('freight') ||
+        n.includes('transport') ||
+        n.includes('cartage') ||
+        n.includes('shipping') ||
+        s.includes('freight') ||
+        s.includes('transport') ||
+        c.includes('freight') ||
+        c.includes('transport') ||
+        h === '996511'
+      )
+    }
+
     const isSheetOrPanel = (name: string) => {
       const n = (name || '').toLowerCase()
       return n.includes('ply') || n.includes('relw') || n.includes('mdf') || n.includes('mdp') ||
@@ -121,9 +143,13 @@ export default defineEventHandler(async (event) => {
     let totalGovtGst = 0
     let totalAmount = 0
     let totalGrossProfit = 0
+    let totalFreightPretax = 0
+    let totalFreightGst = 0
+    let totalFreightAmount = 0
     let resolvedCount = 0
 
     const enrichedItems = items.map((item) => {
+      const isFreight = isFreightItem(item.productName, item.sku, item.product?.category?.name, item.product?.hsnCode)
       const qty = item.approvedQuantity != null ? Number(item.approvedQuantity) : Number(item.quantity)
       const unitPrice = Number(item.unitPrice) || 0
       const taxRate = Number(item.taxRate) || 0
@@ -146,7 +172,38 @@ export default defineEventHandler(async (event) => {
         lineTotal = Math.round((lineNetSalePretax + lineGovtGst) * 100) / 100
       }
 
-      // Resolve Cost Price
+      // If item is freight/transport recovery, exclude from product margin calculation
+      if (isFreight) {
+        totalFreightPretax += lineNetSalePretax
+        totalFreightGst += lineGovtGst
+        totalFreightAmount += lineTotal
+        totalGovtGst += lineGovtGst
+        totalAmount += lineTotal
+
+        return {
+          id: item.id,
+          productId: item.productId,
+          productName: item.productName || item.product?.name || 'Freight Charges',
+          sku: item.sku || item.product?.sku || '',
+          unit: item.product?.unit || 'TRIP',
+          qty,
+          unitPrice,
+          pretaxSellingRate,
+          isTaxInclusive,
+          taxRate,
+          netSalePretax: lineNetSalePretax,
+          govtGst: lineGovtGst,
+          totalAmount: lineTotal,
+          purchaseRate: null,
+          purchaseCost: null,
+          costSource: 'Freight (Pass-through)',
+          grossProfit: null,
+          marginPercent: null,
+          isFreight: true
+        }
+      }
+
+      // Resolve Cost Price for genuine products
       const normName = (item.productName || item.product?.name || '').toLowerCase().trim()
       const normSku = (item.sku || item.product?.sku || '').toLowerCase().trim()
 
@@ -217,13 +274,16 @@ export default defineEventHandler(async (event) => {
         purchaseCost: linePurchaseCost,
         costSource,
         grossProfit: lineProfit,
-        marginPercent: lineMarginPercent
+        marginPercent: lineMarginPercent,
+        isFreight: false
       }
     })
 
     const grossProfit = Math.round(totalGrossProfit * 100) / 100
     const rawMargin = totalNetSalePretax > 0 ? Math.round(((grossProfit / totalNetSalePretax) * 100) * 100) / 100 : 0
     const marginPercent = Math.min(999.99, Math.max(-999.99, rawMargin))
+
+    const productItemsCount = items.filter(it => !isFreightItem(it.productName, it.sku, it.product?.category?.name, it.product?.hsnCode)).length
 
     const summary = {
       grossProfit,
@@ -232,8 +292,11 @@ export default defineEventHandler(async (event) => {
       purchaseCost: Math.round(totalPurchaseCost * 100) / 100,
       govtGst: Math.round(totalGovtGst * 100) / 100,
       totalAmount: Math.round(totalAmount * 100) / 100,
+      freightPretax: Math.round(totalFreightPretax * 100) / 100,
+      freightGst: Math.round(totalFreightGst * 100) / 100,
+      freightAmount: Math.round(totalFreightAmount * 100) / 100,
       resolvedCount,
-      totalCount: items.length,
+      totalCount: productItemsCount,
       hasCostData: resolvedCount > 0
     }
 

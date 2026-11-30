@@ -147,10 +147,29 @@ export default defineEventHandler(async (event) => {
     }
 
     let totalSalesTaxable = 0
+    let totalSalesTaxable = 0
     let totalSalesInclusive = 0
     let totalCost = 0
     let totalTax = 0
+    let totalFreightTaxable = 0
+    let totalFreightTax = 0
+    let totalFreightInclusive = 0
     let resolvedCount = 0
+
+    const isFreightItem = (name?: string | null, sku?: string | null, hsn?: string | null) => {
+      const n = (name || '').toLowerCase()
+      const s = (sku || '').toLowerCase()
+      const h = (hsn || '').trim()
+      return (
+        n.includes('freight') ||
+        n.includes('transport') ||
+        n.includes('cartage') ||
+        n.includes('shipping') ||
+        s.includes('freight') ||
+        s.includes('transport') ||
+        h === '996511'
+      )
+    }
 
     const isSheetOrPanel = (name: string) => {
       const n = (name || '').toLowerCase()
@@ -166,6 +185,42 @@ export default defineEventHandler(async (event) => {
     }
 
     const enrichedItems = items.map((item: any) => {
+      const isFreight = isFreightItem(item.name, item.sku, item.hsn)
+      const qty = Number(item.qty) || 0
+      const rate = Number(item.rate) || 0
+      const itemTotal = Number(item.amount) || (qty * rate)
+
+      // Tax rate determination (defaults to 18% if GST applies on voucher or item)
+      const taxRate = Number(item.taxRate) > 0 ? Number(item.taxRate) : (Number(voucher.taxAmount) > 0 ? 18 : 0)
+
+      // In BUSY sales vouchers (e.g. SMG series), item rates and amounts are tax-inclusive
+      const isTaxInclusive = item.isTaxInclusive !== false && (Number(voucher.taxAmount) > 0 || item.isTaxInclusive === true)
+
+      // Real Pre-Tax Base Revenue (stripping out customer GST that belongs to the Govt)
+      const lineTaxable = isTaxInclusive && taxRate > 0
+        ? Math.round((itemTotal / (1 + (taxRate / 100))) * 100) / 100
+        : (Number(item.taxableAmount) || itemTotal)
+      const lineTax = Math.round((itemTotal - lineTaxable) * 100) / 100
+
+      // If freight / transport recovery item: strictly exclude from product profit margin
+      if (isFreight) {
+        totalFreightTaxable += lineTaxable
+        totalFreightTax += lineTax
+        totalFreightInclusive += itemTotal
+
+        return {
+          ...item,
+          costPrice: null,
+          costSource: 'Freight (Pass-through)',
+          lineTaxable,
+          lineTax,
+          lineCost: null,
+          lineProfit: null,
+          lineMargin: null,
+          isFreight: true
+        }
+      }
+
       const normName = (item.name || '').toLowerCase().trim()
       const normSku = (item.sku || '').toLowerCase().trim()
 
@@ -183,22 +238,6 @@ export default defineEventHandler(async (event) => {
         costPrice = prodCost
         costSource = 'Item Master'
       }
-
-      const qty = Number(item.qty) || 0
-      const rate = Number(item.rate) || 0
-      const itemTotal = Number(item.amount) || (qty * rate)
-
-      // Tax rate determination (defaults to 18% if GST applies on voucher or item)
-      const taxRate = Number(item.taxRate) > 0 ? Number(item.taxRate) : (Number(voucher.taxAmount) > 0 ? 18 : 0)
-
-      // In BUSY sales vouchers (e.g. SMG series), item rates and amounts are tax-inclusive
-      const isTaxInclusive = item.isTaxInclusive !== false && (Number(voucher.taxAmount) > 0 || item.isTaxInclusive === true)
-
-      // Real Pre-Tax Base Revenue (stripping out customer GST that belongs to the Govt)
-      const lineTaxable = isTaxInclusive && taxRate > 0
-        ? Math.round((itemTotal / (1 + (taxRate / 100))) * 100) / 100
-        : (Number(item.taxableAmount) || itemTotal)
-      const lineTax = Math.round((itemTotal - lineTaxable) * 100) / 100
 
       let lineCost: number | null = null
       let lineProfit: number | null = null
@@ -248,7 +287,8 @@ export default defineEventHandler(async (event) => {
         lineTax,
         lineCost,
         lineProfit,
-        lineMargin
+        lineMargin,
+        isFreight: false
       }
     })
 
@@ -257,15 +297,20 @@ export default defineEventHandler(async (event) => {
     // Clamp to valid Decimal(5, 2) DB range [-999.99, 999.99] to prevent numeric overflow on extreme token/sample invoices
     const marginPercent = Math.min(999.99, Math.max(-999.99, rawMargin))
 
+    const productItemsCount = items.filter((it: any) => !isFreightItem(it.name, it.sku, it.hsn)).length
+
     const profitability = {
       totalSales: Math.round(totalSalesTaxable * 100) / 100, // Pre-tax taxable sales revenue
       totalSalesInclusive: Math.round(totalSalesInclusive * 100) / 100, // Gross sales bill incl. GST
       totalCost: Math.round(totalCost * 100) / 100,
       totalTax: Math.round(totalTax * 100) / 100,
+      freightTaxable: Math.round(totalFreightTaxable * 100) / 100,
+      freightTax: Math.round(totalFreightTax * 100) / 100,
+      freightInclusive: Math.round(totalFreightInclusive * 100) / 100,
       grossProfit,
       marginPercent,
       resolvedCount,
-      totalCount: items.length,
+      totalCount: productItemsCount,
       hasCostData: resolvedCount > 0
     }
 
