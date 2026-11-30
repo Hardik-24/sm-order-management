@@ -20,6 +20,7 @@ const props = withDefaults(defineProps<{
   showDeliveryStatus?: boolean
   showPlacedBy?: boolean
   showDateFilter?: boolean
+  context?: 'orders' | 'quotations'
 }>(), {
   startDate: '',
   endDate: '',
@@ -36,7 +37,8 @@ const props = withDefaults(defineProps<{
   showBillingStatus: true,
   showDeliveryStatus: true,
   showPlacedBy: true,
-  showDateFilter: true
+  showDateFilter: true,
+  context: 'orders'
 })
 
 const emit = defineEmits<{
@@ -229,10 +231,28 @@ const selectSalesPerson = (id: string) => {
   salesPersonSearch.value = ''
 }
 
+const targetAllTimeStatus = computed(() => {
+  return props.context === 'quotations' ? 'UNCONVERTED' : 'UNFULFILLED'
+})
+
+const isAllTimePresetActive = computed(() => {
+  return props.status === targetAllTimeStatus.value && !props.startDate && !props.endDate
+})
+
+const allTimePresetLabel = computed(() => {
+  return props.context === 'quotations' ? 'Not Converted' : 'Not Fulfilled'
+})
+
+const allTimePresetDescription = computed(() => {
+  return props.context === 'quotations' 
+    ? 'All quotes pending conversion to sales order' 
+    : 'Any pending approval, packing, billing or delivery'
+})
+
 const resetDates = () => {
   emit('update:startDate', '')
   emit('update:endDate', '')
-  if (props.status === 'UNFULFILLED') {
+  if (props.status === targetAllTimeStatus.value) {
     emit('update:status', '')
   }
 }
@@ -251,27 +271,27 @@ const formatDateYMD = (d: Date) => {
 
 const isPresetActive = (preset: 'today' | 'yesterday' | 'last7' | 'thisMonth' | 'unfulfilled') => {
   if (preset === 'unfulfilled') {
-    return props.status === 'UNFULFILLED' && !props.startDate && !props.endDate
+    return isAllTimePresetActive.value
   }
   const now = new Date()
   const todayStr = formatDateYMD(now)
   if (preset === 'today') {
-    return props.startDate === todayStr && props.endDate === todayStr && props.status !== 'UNFULFILLED'
+    return props.startDate === todayStr && props.endDate === todayStr && props.status !== targetAllTimeStatus.value
   }
   if (preset === 'yesterday') {
     const yest = new Date(now)
     yest.setDate(yest.getDate() - 1)
     const yestStr = formatDateYMD(yest)
-    return props.startDate === yestStr && props.endDate === yestStr && props.status !== 'UNFULFILLED'
+    return props.startDate === yestStr && props.endDate === yestStr && props.status !== targetAllTimeStatus.value
   }
   if (preset === 'last7') {
     const past = new Date(now)
     past.setDate(past.getDate() - 6)
-    return props.startDate === formatDateYMD(past) && props.endDate === todayStr && props.status !== 'UNFULFILLED'
+    return props.startDate === formatDateYMD(past) && props.endDate === todayStr && props.status !== targetAllTimeStatus.value
   }
   if (preset === 'thisMonth') {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-    return props.startDate === formatDateYMD(startOfMonth) && props.endDate === todayStr && props.status !== 'UNFULFILLED'
+    return props.startDate === formatDateYMD(startOfMonth) && props.endDate === todayStr && props.status !== targetAllTimeStatus.value
   }
   return false
 }
@@ -287,13 +307,13 @@ const setDatePreset = (preset: 'today' | 'yesterday' | 'last7' | 'thisMonth' | '
     } else {
       emit('update:startDate', '')
       emit('update:endDate', '')
-      emit('update:status', 'UNFULFILLED')
+      emit('update:status', targetAllTimeStatus.value)
     }
     return
   }
 
-  // If another preset is selected, clear UNFULFILLED status if active
-  if (props.status === 'UNFULFILLED') {
+  // If another preset is selected, clear all-time status if active
+  if (props.status === targetAllTimeStatus.value) {
     emit('update:status', '')
   }
 
@@ -321,8 +341,8 @@ const setDatePreset = (preset: 'today' | 'yesterday' | 'last7' | 'thisMonth' | '
 }
 
 const dateButtonText = computed(() => {
-  if (props.status === 'UNFULFILLED' && !props.startDate && !props.endDate) {
-    return 'Not Fulfilled'
+  if (isAllTimePresetActive.value) {
+    return allTimePresetLabel.value
   }
   if (props.startDate && props.endDate) {
     if (isPresetActive('today')) return 'Today'
@@ -447,11 +467,11 @@ const deliveryStatusOptions = [
         type="button"
         @click="toggleDatePicker"
         class="w-full sm:w-auto flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-lg text-xs sm:text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors shadow-2xs sm:shadow-sm cursor-pointer whitespace-nowrap"
-        :class="{ 'border-[#1b3b5f] ring-1 ring-[#1b3b5f] text-[#1b3b5f]': startDate || endDate || status === 'UNFULFILLED' }"
+        :class="{ 'border-[#1b3b5f] ring-1 ring-[#1b3b5f] text-[#1b3b5f]': startDate || endDate || isAllTimePresetActive }"
       >
-        <Calendar class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-gray-500 shrink-0" :class="{ 'text-[#1b3b5f]': startDate || endDate || status === 'UNFULFILLED' }" />
+        <Calendar class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-gray-500 shrink-0" :class="{ 'text-[#1b3b5f]': startDate || endDate || isAllTimePresetActive }" />
         <span class="truncate max-w-[85px] sm:max-w-none">{{ dateButtonText }}</span>
-        <span v-if="startDate || endDate || status === 'UNFULFILLED'" class="w-1.5 h-1.5 rounded-full bg-[#1b3b5f] shrink-0" />
+        <span v-if="startDate || endDate || isAllTimePresetActive" class="w-1.5 h-1.5 rounded-full bg-[#1b3b5f] shrink-0" />
       </button>
 
       <!-- Date Popover Content -->
@@ -482,7 +502,7 @@ const deliveryStatusOptions = [
         <div class="p-4 pb-3 flex items-center justify-between border-b border-gray-100 flex-shrink-0">
           <div class="flex items-center gap-2 truncate">
             <h4 class="text-xs font-bold text-gray-900 uppercase tracking-wider">Date Range</h4>
-            <span v-if="startDate || endDate || status === 'UNFULFILLED'" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#1b3b5f]/10 text-[#1b3b5f] truncate max-w-[130px]">
+            <span v-if="startDate || endDate || isAllTimePresetActive" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#1b3b5f]/10 text-[#1b3b5f] truncate max-w-[130px]">
               {{ dateButtonText }}
             </span>
           </div>
@@ -498,7 +518,7 @@ const deliveryStatusOptions = [
             <div class="flex items-center justify-between">
               <label class="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Quick Presets</label>
               <button 
-                v-if="startDate || endDate || status === 'UNFULFILLED'" 
+                v-if="startDate || endDate || isAllTimePresetActive" 
                 type="button"
                 @click.stop="resetDates"
                 class="text-[10px] font-semibold text-[#1b3b5f] hover:underline cursor-pointer"
@@ -507,7 +527,7 @@ const deliveryStatusOptions = [
               </button>
             </div>
 
-            <!-- Not Fulfilled Preset Button -->
+            <!-- All Time Preset Button -->
             <button
               type="button"
               @click="setDatePreset('unfulfilled')"
@@ -520,10 +540,10 @@ const deliveryStatusOptions = [
                 <span class="w-2 h-2 rounded-full shrink-0" :class="isPresetActive('unfulfilled') ? 'bg-amber-500 animate-pulse' : 'bg-amber-400'" />
                 <div class="truncate">
                   <div class="font-bold flex items-center gap-1.5">
-                    <span>Not Fulfilled</span>
+                    <span>{{ allTimePresetLabel }}</span>
                     <span class="text-[9px] uppercase px-1.5 py-0.2 rounded bg-amber-200/80 text-amber-950 font-black">All Time</span>
                   </div>
-                  <p class="text-[10px] text-amber-700/90 truncate">Any pending approval, packing, billing or delivery</p>
+                  <p class="text-[10px] text-amber-700/90 truncate">{{ allTimePresetDescription }}</p>
                 </div>
               </div>
               <Check v-if="isPresetActive('unfulfilled')" class="w-4 h-4 text-amber-700 shrink-0 ml-1.5" />
@@ -589,7 +609,7 @@ const deliveryStatusOptions = [
             <div class="flex items-center justify-between">
               <label class="text-[11px] font-bold text-gray-500 uppercase tracking-wider block">Custom Date Range</label>
               <button 
-                v-if="startDate || endDate || status === 'UNFULFILLED'" 
+                v-if="startDate || endDate || isAllTimePresetActive" 
                 type="button"
                 @click.stop="resetDates"
                 class="text-[10px] font-semibold text-[#1b3b5f] hover:underline cursor-pointer"
@@ -604,7 +624,7 @@ const deliveryStatusOptions = [
                 <div class="relative">
                   <input 
                     :value="startDate"
-                    @input="e => { if (status === 'UNFULFILLED') emit('update:status', ''); emit('update:startDate', (e.target as HTMLInputElement).value) }"
+                    @input="e => { if (isAllTimePresetActive) emit('update:status', ''); emit('update:startDate', (e.target as HTMLInputElement).value) }"
                     type="date" 
                     class="w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-medium transition-all text-gray-800 bg-white focus:outline-none cursor-pointer"
                     :class="startDate ? 'border-[#1b3b5f] bg-[#1b3b5f]/5 ring-1 ring-[#1b3b5f]/20 font-medium' : 'border-gray-200 hover:border-gray-300 focus:border-gray-400'"
@@ -617,7 +637,7 @@ const deliveryStatusOptions = [
                 <div class="relative">
                   <input 
                     :value="endDate"
-                    @input="e => { if (status === 'UNFULFILLED') emit('update:status', ''); emit('update:endDate', (e.target as HTMLInputElement).value) }"
+                    @input="e => { if (isAllTimePresetActive) emit('update:status', ''); emit('update:endDate', (e.target as HTMLInputElement).value) }"
                     type="date" 
                     class="w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-medium transition-all text-gray-800 bg-white focus:outline-none cursor-pointer"
                     :class="endDate ? 'border-[#1b3b5f] bg-[#1b3b5f]/5 ring-1 ring-[#1b3b5f]/20 font-medium' : 'border-gray-200 hover:border-gray-300 focus:border-gray-400'"

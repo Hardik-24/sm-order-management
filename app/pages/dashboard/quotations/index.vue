@@ -28,24 +28,24 @@
       <div 
         @click="handleClearDateFilter"
         class="rounded-xl border p-3.5 sm:p-5 shadow-sm cursor-pointer hover:shadow-md transition-all duration-200 active:scale-[0.98]"
-        :class="!startDate && !endDate 
+        :class="!startDate && !endDate && !statusFilter 
           ? '!bg-blue-100/90 !border-[#1b3b5f] ring-2 ring-[#1b3b5f]/30 shadow-md' 
           : 'bg-white border-[#e5e2dc] hover:border-blue-300 hover:bg-blue-50/20'"
         title="Click to view all quotes (clear date filter)"
       >
         <div class="flex gap-2.5 sm:gap-4">
           <div class="flex flex-col justify-between shrink-0">
-            <div class="p-2 sm:p-2.5 rounded-lg border transition-colors" :class="!startDate && !endDate ? 'bg-[#1b3b5f] text-white border-[#1b3b5f] shadow-xs' : 'bg-blue-50 text-[#1b3b5f] border-blue-100/50'">
+            <div class="p-2 sm:p-2.5 rounded-lg border transition-colors" :class="!startDate && !endDate && !statusFilter ? 'bg-[#1b3b5f] text-white border-[#1b3b5f] shadow-xs' : 'bg-blue-50 text-[#1b3b5f] border-blue-100/50'">
               <FileText class="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div class="w-6 sm:w-8 h-1 bg-[#1b3b5f] rounded-full mt-4 sm:mt-6"></div>
           </div>
           <div class="flex flex-col justify-center min-w-0">
-            <p class="text-[10px] font-bold uppercase tracking-widest mb-0.5 truncate" :class="!startDate && !endDate ? 'text-[#1b3b5f]' : 'text-gray-500'">Total Quotes</p>
-            <h3 class="text-xl sm:text-2xl font-bold mb-0.5 tabular-nums truncate" :class="!startDate && !endDate ? 'text-[#1b3b5f]' : 'text-gray-900'">
+            <p class="text-[10px] font-bold uppercase tracking-widest mb-0.5 truncate" :class="!startDate && !endDate && !statusFilter ? 'text-[#1b3b5f]' : 'text-gray-500'">Total Quotes</p>
+            <h3 class="text-xl sm:text-2xl font-bold mb-0.5 tabular-nums truncate" :class="!startDate && !endDate && !statusFilter ? 'text-[#1b3b5f]' : 'text-gray-900'">
               <OdometerNumber :value="quotations.length" :loading="isLoading" />
             </h3>
-            <p class="text-[11px] sm:text-xs font-medium truncate" :class="!startDate && !endDate ? 'text-blue-900 font-semibold' : 'text-gray-500'">Recorded in system</p>
+            <p class="text-[11px] sm:text-xs font-medium truncate" :class="!startDate && !endDate && !statusFilter ? 'text-blue-900 font-semibold' : 'text-gray-500'">Recorded in system</p>
           </div>
         </div>
       </div>
@@ -173,6 +173,8 @@
             v-model:startDate="startDate"
             v-model:endDate="endDate"
             v-model:salesPersonId="salesPersonId"
+            v-model:status="statusFilter"
+            context="quotations"
             :showOverallStatus="false"
             :showApprovalStatus="false"
             :showPackingStatus="false"
@@ -655,6 +657,7 @@ const quoteScope = ref<'all' | 'mine'>(canViewAllCompanyOrders.value ? 'all' : '
 const startDate = ref('')
 const endDate = ref('')
 const salesPersonId = ref('')
+const statusFilter = ref('')
 const quotations = ref<any[]>([])
 const isLoading = ref(false)
 const searchQuery = ref('')
@@ -669,6 +672,7 @@ async function fetchQuotations() {
     if (salesPersonId.value) params.salesPersonId = salesPersonId.value
     if (startDate.value) params.startDate = startDate.value
     if (endDate.value) params.endDate = endDate.value
+    if (statusFilter.value) params.status = statusFilter.value
     const res = await $fetch<any>('/api/quotations', { params })
     if (res?.quotations) {
       quotations.value = res.quotations
@@ -690,7 +694,7 @@ watch(quoteScope, () => {
   fetchQuotations()
 })
 
-watch([salesPersonId, startDate, endDate], () => {
+watch([salesPersonId, startDate, endDate, statusFilter], () => {
   fetchQuotations()
 })
 
@@ -888,6 +892,7 @@ const handleToggleThisMonth = () => {
   const firstDay = `${y}-${m}-01`
   const lastDay = new Date(y, now.getMonth() + 1, 0).toISOString().split('T')[0]
 
+  statusFilter.value = ''
   if (startDate.value === firstDay && endDate.value === lastDay) {
     startDate.value = ''
     endDate.value = ''
@@ -900,6 +905,7 @@ const handleToggleThisMonth = () => {
 const handleClearDateFilter = () => {
   startDate.value = ''
   endDate.value = ''
+  statusFilter.value = ''
 }
 
 const currentMonthName = computed(() => {

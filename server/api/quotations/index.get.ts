@@ -32,6 +32,7 @@ export default defineEventHandler(async (event) => {
     const salesPersonId = String(query.salesPersonId || query.createdById || '').trim()
     const startDate = String(query.startDate || '').trim()
     const endDate = String(query.endDate || '').trim()
+    const status = String(query.status || '').trim()
 
     if (canViewAllCompany) {
       if (salesPersonId && salesPersonId !== 'all' && salesPersonId !== 'mine') {
@@ -77,6 +78,20 @@ export default defineEventHandler(async (event) => {
       if (dateCondition.gte || dateCondition.lte) {
         andConditions.push({ createdAt: dateCondition })
       }
+    }
+
+    if (status === 'UNCONVERTED' || status === 'PENDING') {
+      andConditions.push({
+        status: { not: 'CONVERTED' },
+        convertedOrderId: null
+      })
+    } else if (status === 'CONVERTED') {
+      andConditions.push({
+        OR: [
+          { status: 'CONVERTED' },
+          { convertedOrderId: { not: null } }
+        ]
+      })
     }
 
     const whereClause: any = andConditions.length > 0 ? { AND: andConditions } : {}
