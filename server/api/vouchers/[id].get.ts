@@ -147,7 +147,6 @@ export default defineEventHandler(async (event) => {
     }
 
     let totalSalesTaxable = 0
-    let totalSalesTaxable = 0
     let totalSalesInclusive = 0
     let totalCost = 0
     let totalTax = 0
