@@ -3,7 +3,7 @@ import { prisma } from '~~/server/utils/prisma'
 import { broadcastRealtimeEvent } from '~~/server/utils/realtimeBroadcast'
 
 export default defineEventHandler(async (event) => {
-  requireRole(event, ['ADMIN', 'DELIVERY', 'SALES'])
+  requireRole(event, ['ADMIN', 'SUPERVISOR', 'DELIVERY', 'SALES'])
   const tripId = event.context.params?.id
   if (!tripId) {
     throw createError({ statusCode: 400, message: 'Missing trip ID' })

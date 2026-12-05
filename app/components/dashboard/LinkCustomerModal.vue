@@ -167,7 +167,7 @@ const loadCustomers = async (force = false) => {
   if (!force && customersList.value.length) return
   isLoadingCustomers.value = true
   try {
-    const data = await $fetch<any[]>('/api/customers')
+    const data = await $fetch<any[]>('/api/customers?lite=1')
     customersList.value = data || []
   } catch (err) {
     console.error('Failed to load customers for linking:', err)

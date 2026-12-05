@@ -517,6 +517,9 @@ onMounted(() => {
                       {{ p.series }}
                     </span>
                   </div>
+                  <div v-if="p.supplierInvoiceNo" class="text-[11px] font-mono text-gray-500 mt-0.5">
+                    Bill: {{ p.supplierInvoiceNo }}
+                  </div>
                 </td>
 
                 <!-- Date -->
@@ -574,7 +577,10 @@ onMounted(() => {
             class="p-4 hover:bg-gray-50 transition active:bg-gray-100 cursor-pointer space-y-2"
           >
             <div class="flex items-center justify-between">
-              <span class="font-bold text-gray-900 text-sm">#{{ p.voucherNo }}</span>
+              <div>
+                <span class="font-bold text-gray-900 text-sm">#{{ p.voucherNo }}</span>
+                <span v-if="p.supplierInvoiceNo" class="ml-2 text-[11px] font-mono text-gray-500">Bill: {{ p.supplierInvoiceNo }}</span>
+              </div>
               <span class="font-mono font-bold text-sm text-gray-900">{{ formatCurrency(p.totalAmount) }}</span>
             </div>
             <div class="text-xs font-semibold text-gray-800 line-clamp-1">

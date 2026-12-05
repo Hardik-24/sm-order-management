@@ -106,7 +106,7 @@ const form = ref({
 })
 
 const { data: customers } = await useFetch('/api/customers')
-const { data: products } = await useFetch('/api/products')
+const { data: products } = await useFetch('/api/products?includeNonTrade=true')
 
 const selectedCustomer = computed(() => {
   return (customers.value as any[] || []).find(c => c.id === form.value.customerId)
@@ -160,9 +160,14 @@ const getSelectedProduct = (productId: string) => {
   return productMap.value[productId] || null
 }
 
+const nonTradeCategoryNames = new Set(['GENERAL', 'Services', 'DISPLAY SHOWROOM', 'MACHINE'])
+
+const isServiceProduct = (p: any) =>
+  (p?.category?.name || '').trim().toLowerCase() === 'services'
+
 const productOptions = computed(() => {
   return (products.value as any[] || [])
-    .filter(p => p.isBusySynced !== false)
+    .filter(p => p.isBusySynced !== false && !nonTradeCategoryNames.has(p?.category?.name || ''))
     .map(p => ({
     label: p.name,
     sku: p.sku,
@@ -173,6 +178,20 @@ const productOptions = computed(() => {
     subtitle: p.category?.name || '',
     isBusySynced: p.isBusySynced
   }))
+})
+
+const serviceProductOptions = computed(() => {
+  return (products.value as any[] || [])
+    .filter(p => p.isBusySynced !== false && isServiceProduct(p))
+    .map(p => ({
+      label: p.name,
+      sku: p.sku,
+      value: p.id,
+      unit: p.unit || '',
+      hsnCode: p.hsnCode || '',
+      subtitle: p.category?.name || 'Services',
+      isBusySynced: p.isBusySynced
+    }))
 })
 
 const isFirstOrderForCustomer = computed(() => {
@@ -239,12 +258,13 @@ const currentItem = ref({
   itemNotes: ''
 })
 
-const openAddItemModal = (isCustom = false) => {
+const openAddItemModal = (isCustom = false, isService = false) => {
   editingItemIndex.value = null
   currentItem.value = {
     productId: '',
     productSku: '',
     isCustom,
+    isService,
     customProductName: '',
     customSku: '',
     quantity: 1,
@@ -275,11 +295,12 @@ const closeItemModal = () => {
   editingItemIndex.value = null
 }
 
-const addClassicItem = (isCustom = false) => {
+const addClassicItem = (isCustom = false, isService = false) => {
   form.value.items.push({ 
     productId: '', 
     productSku: '',
     isCustom,
+    isService,
     customProductName: '',
     customSku: '',
     quantity: 1, 
@@ -301,11 +322,11 @@ const addClassicItem = (isCustom = false) => {
   })
 }
 
-const addItem = (isCustom = false) => {
+const addItem = (isCustom = false, isService = false) => {
   if (uiMode.value === 'classic') {
-    addClassicItem(isCustom)
+    addClassicItem(isCustom, isService)
   } else {
-    openAddItemModal(isCustom)
+    openAddItemModal(isCustom, isService)
   }
 }
 
@@ -1565,9 +1586,9 @@ onUnmounted(() => {
 
                   <!-- Badges Row -->
                   <div class="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                    <!-- Live Stock badge for catalog item -->
+                    <!-- Live Stock badge for catalog item (hidden for Services) -->
                     <span 
-                      v-if="!item.isCustom && getSelectedProduct(item.productId)"
+                      v-if="!item.isCustom && getSelectedProduct(item.productId) && !isServiceProduct(getSelectedProduct(item.productId))"
                       class="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-md border"
                       :class="[
                         Number(getSelectedProduct(item.productId)?.stock ?? 0) <= 0 
@@ -1676,6 +1697,14 @@ onUnmounted(() => {
                 </button>
                 <button
                   type="button"
+                  @click="openAddItemModal(false, true)"
+                  class="w-full sm:w-auto px-4 py-2 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95"
+                >
+                  <Plus class="w-3.5 h-3.5 text-sky-700" />
+                  <span>Add Service</span>
+                </button>
+                <button
+                  type="button"
                   @click="openAddItemModal(true)"
                   class="w-full sm:w-auto px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95"
                 >
@@ -1687,7 +1716,7 @@ onUnmounted(() => {
           </div>
 
           <!-- Add Item Buttons directly below items in Modern Mode (One in each line on mobile) -->
-          <div v-if="form.items.length > 0" class="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div v-if="form.items.length > 0" class="pt-2 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
             <button
               type="button"
               @click="openAddItemModal(false)"
@@ -1695,6 +1724,14 @@ onUnmounted(() => {
             >
               <Plus class="w-3.5 h-3.5" />
               <span>Add Product</span>
+            </button>
+            <button
+              type="button"
+              @click="openAddItemModal(false, true)"
+              class="w-full sm:w-auto py-2.5 px-4 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
+            >
+              <Plus class="w-3.5 h-3.5 text-sky-700" />
+              <span>Add Service</span>
             </button>
             <button
               type="button"
@@ -1794,8 +1831,8 @@ onUnmounted(() => {
                   <SearchCombobox 
                     :modelValue="item.productId"
                     @update:modelValue="val => { item.productId = val; onProductChange(idx) }"
-                    :options="productOptions"
-                    placeholder="Search product by SKU, name, brand..."
+                    :options="item.isService ? serviceProductOptions : productOptions"
+                    :placeholder="item.isService ? 'Search service (Freight, Pressing...)...' : 'Search product by SKU, name, brand...'"
                     class="w-full"
                   />
 
@@ -1810,6 +1847,7 @@ onUnmounted(() => {
 
                     <div class="flex flex-wrap items-center gap-2">
                       <span 
+                        v-if="!isServiceProduct(getSelectedProduct(item.productId))"
                         class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border shadow-2xs transition-colors"
                       :class="[
                         Number(getSelectedProduct(item.productId)?.stock ?? 0) <= 0 
@@ -2032,7 +2070,7 @@ onUnmounted(() => {
           </div>
 
           <!-- Add Item Buttons directly below items in Classic Mode (One in each line on mobile) -->
-          <div class="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div class="pt-2 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
             <button
               type="button"
               @click="addItem(false)"
@@ -2040,6 +2078,14 @@ onUnmounted(() => {
             >
               <Plus class="w-3.5 h-3.5" />
               <span>Add Product</span>
+            </button>
+            <button
+              type="button"
+              @click="addItem(false, true)"
+              class="w-full sm:w-auto py-2.5 px-4 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
+            >
+              <Plus class="w-3.5 h-3.5 text-sky-700" />
+              <span>Add Service</span>
             </button>
             <button
               type="button"
@@ -2216,8 +2262,11 @@ onUnmounted(() => {
             <!-- Catalog Product Select -->
             <div v-else class="space-y-1.5">
               <div class="flex items-center justify-between">
-                <label class="block text-[10px] uppercase font-bold text-gray-500">Product *</label>
+                <label class="block text-[10px] uppercase font-bold text-gray-500">
+                  {{ currentItem.isService ? 'Service (BUSY Services) *' : 'Product *' }}
+                </label>
                 <button 
+                  v-if="!currentItem.isService"
                   type="button" 
                   @click="currentItem.isCustom = true; currentItem.productId = ''; currentItem.customProductName = ''" 
                   class="text-[10px] font-bold text-amber-700 hover:text-amber-900 flex items-center gap-0.5 hover:underline cursor-pointer"
@@ -2231,13 +2280,13 @@ onUnmounted(() => {
                 :modelValue="currentItem.productId"
                 @update:modelValue="val => { currentItem.productId = val; onModalProductChange() }"
                 @select="onModalProductChange"
-                :options="productOptions"
-                placeholder="Search product by SKU, name, brand..."
+                :options="currentItem.isService ? serviceProductOptions : productOptions"
+                :placeholder="currentItem.isService ? 'Search service (Freight, Pressing...)...' : 'Search product by SKU, name, brand...'"
                 class="w-full"
               />
 
-              <!-- Live Stock Badge right below the product name -->
-              <div v-if="getSelectedProduct(currentItem.productId)" class="mt-2 flex flex-wrap items-center gap-2">
+              <!-- Live Stock Badge right below the product name (hidden for Services) -->
+              <div v-if="getSelectedProduct(currentItem.productId) && !currentItem.isService && !isServiceProduct(getSelectedProduct(currentItem.productId))" class="mt-2 flex flex-wrap items-center gap-2">
                 <span 
                   class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border shadow-2xs transition-colors"
                   :class="[

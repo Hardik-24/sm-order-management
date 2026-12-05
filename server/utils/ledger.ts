@@ -178,9 +178,11 @@ export async function computePartyLedger(
     gstin: gstin || ''
   }
 
-  // 4. Date Computations & Filtering
-  const fromDateObj = parseDateInput(rawFrom) || new Date(2026, 3, 1)
-  const toDateObj = parseDateInput(rawTo) || new Date(2026, 10, 30)
+  // 4. Date Computations & Filtering (Default: 1 April of current Financial Year -> Today)
+  const now = new Date()
+  const fyStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1
+  const fromDateObj = parseDateInput(rawFrom) || new Date(fyStartYear, 3, 1)
+  const toDateObj = parseDateInput(rawTo) || new Date(now.getFullYear(), now.getMonth(), now.getDate())
   toDateObj.setHours(23, 59, 59, 999)
 
   const formattedFrom = formatToTallyDate(fromDateObj)

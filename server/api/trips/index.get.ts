@@ -3,7 +3,7 @@ import { prisma } from '~~/server/utils/prisma'
 import { buildMultiTokenPrismaOr } from '~~/server/utils/search'
 
 export default defineEventHandler(async (event) => {
-  requireRole(event, ['ADMIN', 'DELIVERY', 'SALES'])
+  requireRole(event, ['ADMIN', 'SUPERVISOR', 'DELIVERY', 'SALES'])
   const query = getQuery(event)
 
   const status = query.status as string | undefined

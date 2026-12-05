@@ -375,7 +375,8 @@ export default defineEventHandler(async (event) => {
     const escapedGstRegType = gstRegType.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     const escapedNarration = String(narration).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     const escapedReference = String(reference).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    const referenceXml = escapedReference ? `<REFERENCE>${escapedReference}</REFERENCE><REFERENCEDATE>${vchDate}</REFERENCEDATE>` : ''
+    const refDate = String(body.referenceDate || vchDate).replace(/-/g, '').trim() || vchDate
+    const referenceXml = escapedReference ? `<REFERENCE>${escapedReference}</REFERENCE><REFERENCEDATE>${refDate}</REFERENCEDATE>` : ''
 
     const buyerAddressXml = addressLines.length > 0 ? `
           <BASICBUYERADDRESS.LIST TYPE="String">
@@ -463,6 +464,10 @@ export default defineEventHandler(async (event) => {
         busyPartyName: body.busyPartyName,
         partyLedgerName,
         date: vchDate,
+        reference: body.reference,
+        referenceDate: refDate,
+        narration,
+        ledgerEntries: body.ledgerEntries,
         amount: totalDebit,
         saveMapping: body.saveMapping
       }

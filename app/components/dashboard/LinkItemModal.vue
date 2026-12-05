@@ -181,7 +181,7 @@ const fetchProducts = async (force = false) => {
   if (!force && productsList.value.length > 0) return
   isLoadingProducts.value = true
   try {
-    const data = await $fetch<any[]>('/api/products')
+    const data = await $fetch<any[]>('/api/products?lite=1')
     productsList.value = data || []
   } catch (err: any) {
     console.error('Failed to load products for linking:', err)

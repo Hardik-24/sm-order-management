@@ -46,7 +46,15 @@ export async function calculateIntelligence(forceRefresh = false) {
         LOWER(TRIM(item->>'name')) AS item_key,
         item->>'name' AS original_name,
         (item->>'qty')::numeric AS qty,
-        (item->>'amount')::numeric AS amount,
+        CASE
+          WHEN COALESCE((item->>'taxableAmount')::numeric, 0) > 0
+           AND COALESCE((item->>'amount')::numeric, 0) > 0
+           AND ABS((COALESCE((item->>'taxableAmount')::numeric, 0) + COALESCE((item->>'taxAmount')::numeric, 0)) - (item->>'amount')::numeric) <= 1
+          THEN (item->>'taxableAmount')::numeric
+          WHEN COALESCE((item->>'isTaxInclusive')::boolean, true) AND COALESCE((item->>'taxRate')::numeric, 18) > 0
+          THEN ROUND((item->>'amount')::numeric / (1 + (COALESCE((item->>'taxRate')::numeric, 18) / 100.0)), 2)
+          ELSE (item->>'amount')::numeric
+        END AS amount,
         v."voucherDate" AS voucher_date,
         v.id AS voucher_id
       FROM busy_vouchers v,
@@ -60,7 +68,8 @@ export async function calculateIntelligence(forceRefresh = false) {
     item_medians AS (
       SELECT 
         item_key,
-        PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY qty) AS median_qty
+        PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY qty) AS median_qty,
+        PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY qty) FILTER (WHERE voucher_date < NOW() - INTERVAL '30 days') AS prior_median_qty
       FROM raw_items
       GROUP BY item_key
     )
@@ -82,11 +91,24 @@ export async function calculateIntelligence(forceRefresh = false) {
       SUM(CASE WHEN r.voucher_date >= NOW() - INTERVAL '60 days' 
                THEN LEAST(r.qty, GREATEST(COALESCE(m.median_qty, 10) * 3.5, 25)) 
                ELSE 0 END) AS capped_qty_60,
-      -- Historical validation metrics: Past 7-day actual vs prior 14d pace
-      SUM(CASE WHEN r.voucher_date >= NOW() - INTERVAL '7 days' THEN r.qty ELSE 0 END) AS actual_qty_7,
-      SUM(CASE WHEN r.voucher_date >= NOW() - INTERVAL '21 days' AND r.voucher_date < NOW() - INTERVAL '7 days' 
-               THEN r.qty ELSE 0 END) AS prior_qty_14_to_7,
+      -- Historical 30-day validation metrics (strictly pre-30d baseline: [90d..30d) ago -> predict [30d..now])
+      SUM(CASE WHEN r.voucher_date >= NOW() - INTERVAL '44 days' AND r.voucher_date < NOW() - INTERVAL '30 days'
+               THEN LEAST(r.qty, GREATEST(COALESCE(m.prior_median_qty, 10) * 3.5, 25))
+               ELSE 0 END) AS prior_capped_14,
+      SUM(CASE WHEN r.voucher_date >= NOW() - INTERVAL '60 days' AND r.voucher_date < NOW() - INTERVAL '30 days'
+               THEN LEAST(r.qty, GREATEST(COALESCE(m.prior_median_qty, 10) * 3.5, 25))
+               ELSE 0 END) AS prior_capped_30,
+      SUM(CASE WHEN r.voucher_date >= NOW() - INTERVAL '90 days' AND r.voucher_date < NOW() - INTERVAL '30 days'
+               THEN LEAST(r.qty, GREATEST(COALESCE(m.prior_median_qty, 10) * 3.5, 25))
+               ELSE 0 END) AS prior_capped_60,
+      SUM(CASE WHEN r.voucher_date >= NOW() - INTERVAL '90 days' AND r.voucher_date < NOW() - INTERVAL '30 days'
+               THEN r.qty
+               ELSE 0 END) AS prior_qty_60,
+      COUNT(DISTINCT CASE WHEN r.voucher_date >= NOW() - INTERVAL '90 days' AND r.voucher_date < NOW() - INTERVAL '30 days'
+                          THEN r.voucher_id ELSE NULL END) AS prior_voucher_count_60,
       SUM(r.amount) AS revenue_90,
+      SUM(CASE WHEN r.amount > 0 THEN r.amount ELSE 0 END) AS positive_revenue_90,
+      SUM(CASE WHEN r.amount > 0 THEN r.qty ELSE 0 END) AS positive_qty_90,
       COUNT(DISTINCT r.voucher_id) AS voucher_count_90,
       MAX(r.voucher_date) AS last_sale_date
     FROM raw_items r
@@ -105,12 +127,51 @@ export async function calculateIntelligence(forceRefresh = false) {
       cappedQty14: Number(row.capped_qty_14 || 0),
       cappedQty30: Number(row.capped_qty_30 || 0),
       cappedQty60: Number(row.capped_qty_60 || 0),
-      actualQty7: Number(row.actual_qty_7 || 0),
-      priorQty14to7: Number(row.prior_qty_14_to_7 || 0),
+      priorCapped14: Number(row.prior_capped_14 || 0),
+      priorCapped30: Number(row.prior_capped_30 || 0),
+      priorCapped60: Number(row.prior_capped_60 || 0),
+      priorQty60: Number(row.prior_qty_60 || 0),
+      priorVoucherCount60: Number(row.prior_voucher_count_60 || 0),
       revenue90: Number(row.revenue_90 || 0),
+      avgSalePrice: Number(row.positive_qty_90 || 0) > 0
+        ? Number((Number(row.positive_revenue_90 || 0) / Number(row.positive_qty_90)).toFixed(2))
+        : 0,
       voucherCount: Number(row.voucher_count_90 || 0),
       lastSaleDate: row.last_sale_date
     })
+  }
+
+  // 2b. Fetch latest purchase cost per SKU from busy_purchases
+  const recentPurchases = await prisma.busyPurchase.findMany({
+    select: {
+      voucherDate: true,
+      items: true
+    },
+    orderBy: { voucherDate: 'desc' },
+    take: 1000
+  })
+
+  const latestPurchaseRateMap = new Map<string, number>()
+  for (const p of recentPurchases) {
+    const rawItems = Array.isArray(p.items) ? p.items : []
+    for (const it of rawItems as any[]) {
+      const k = (it.name || '').trim().toLowerCase()
+      if (!k || latestPurchaseRateMap.has(k)) continue
+      const qty = Number(it.qty || 0)
+      const amount = Number(it.amount || 0)
+      const taxable = Number(it.taxableAmount || 0)
+      const tRate = Number(it.taxRate || 0)
+      const isInc = Boolean(it.isTaxInclusive)
+      let rate = Number(it.rate || (qty > 0 && amount > 0 ? amount / qty : 0))
+      if (taxable > 0 && qty > 0 && isInc && taxable < amount) {
+        rate = Number((taxable / qty).toFixed(2))
+      } else if (isInc && tRate > 0 && rate > 0) {
+        rate = Number((rate / (1 + tRate / 100)).toFixed(2))
+      }
+      if (rate > 0) {
+        latestPurchaseRateMap.set(k, Number(rate.toFixed(2)))
+      }
+    }
   }
 
   // 3. Process Engine 1 (Replenishment & Runway), Engine 2 (Trends & Forecasts), and Engine 3 (Profitability)
@@ -132,13 +193,14 @@ export async function calculateIntelligence(forceRefresh = false) {
     const sales = salesMap.get(key) || { 
       qty14: 0, qty30: 0, qty60: 0, qty90: 0, 
       cappedQty14: 0, cappedQty30: 0, cappedQty60: 0, 
-      actualQty7: 0, priorQty14to7: 0,
+      priorCapped14: 0, priorCapped30: 0, priorCapped60: 0, priorQty60: 0, priorVoucherCount60: 0,
       revenue90: 0, voucherCount: 0, lastSaleDate: null 
     }
     
     const stock = Number(prod.stock || 0)
-    const costPrice = Number(prod.cost_price || 0)
-    const salePrice = Number(prod.sale_price || 0)
+    const latestPurchaseCost = latestPurchaseRateMap.get(key) || 0
+    const costPrice = latestPurchaseCost > 0 ? latestPurchaseCost : Number(prod.cost_price || 0)
+    const salePrice = sales.avgSalePrice > 0 ? sales.avgSalePrice : Number(prod.sale_price || 0)
 
     // Velocities: Use outlier-capped quantities for future forecast rate
     const ads14 = Number((sales.cappedQty14 / 14).toFixed(2))
@@ -183,15 +245,17 @@ export async function calculateIntelligence(forceRefresh = false) {
     const forecast15d = Math.ceil(blendRate * 15)
     const forecast30d = Math.ceil(blendRate * 30)
 
-    // --- Engine 1: Replenishment & Runway ---
+    // --- Engine 1: Replenishment & Runway (Trend-Aware) ---
+    const effectiveAds = blendRate > 0 ? blendRate : activeAds
+
     // Daily variance approximation for safety stock
-    const stdDev = activeAds > 0 ? Math.max(0.5, Number((Math.sqrt(activeAds) * 1.2).toFixed(2))) : 0
-    const safetyStock = activeAds > 0 ? Math.ceil(1.65 * stdDev * Math.sqrt(LEAD_TIME_DAYS)) : 0
-    const reorderPoint = Math.ceil((activeAds * LEAD_TIME_DAYS) + safetyStock)
+    const stdDev = effectiveAds > 0 ? Math.max(0.5, Number((Math.sqrt(effectiveAds) * 1.2).toFixed(2))) : 0
+    const safetyStock = effectiveAds > 0 ? Math.ceil(1.65 * stdDev * Math.sqrt(LEAD_TIME_DAYS)) : 0
+    const reorderPoint = Math.ceil((effectiveAds * LEAD_TIME_DAYS) + safetyStock)
 
     let runwayDays = 0
-    if (activeAds > 0) {
-      runwayDays = stock > 0 ? Math.round(stock / activeAds) : 0
+    if (effectiveAds > 0) {
+      runwayDays = stock > 0 ? Math.round(stock / effectiveAds) : 0
     } else {
       runwayDays = stock > 0 ? 999 : 0
     }
@@ -199,7 +263,7 @@ export async function calculateIntelligence(forceRefresh = false) {
     let status: 'STOCKOUT' | 'CRITICAL_RUNOUT' | 'REORDER_DUE' | 'HEALTHY' | 'OVERSTOCKED' | 'DEAD_STOCK' = 'HEALTHY'
     if (stock <= 0) {
       status = 'STOCKOUT'
-    } else if (activeAds === 0) {
+    } else if (effectiveAds === 0) {
       status = 'DEAD_STOCK'
       totalCapitalLockedDead += stock * costPrice
     } else if (stock <= safetyStock || runwayDays < 7) {
@@ -210,18 +274,21 @@ export async function calculateIntelligence(forceRefresh = false) {
       criticalReordersCount++
     } else if (runwayDays > 60) {
       status = 'OVERSTOCKED'
-      const excessUnits = Math.max(0, stock - Math.ceil(activeAds * 45))
+      const excessUnits = Math.max(0, stock - Math.ceil(effectiveAds * 45))
       totalCapitalLockedSlow += excessUnits * costPrice
     } else {
       status = 'HEALTHY'
     }
 
     const suggestedPOQty = (status === 'STOCKOUT' || status === 'CRITICAL_RUNOUT' || status === 'REORDER_DUE')
-      ? Math.max(0, Math.ceil(reorderPoint + (activeAds * TARGET_BUFFER_DAYS) - Math.max(0, stock)))
+      ? Math.max(0, Math.ceil(reorderPoint + (effectiveAds * TARGET_BUFFER_DAYS) - Math.max(0, stock)))
       : 0
 
-    // Add to Replenishment array
-    if (status !== 'HEALTHY' || activeAds > 0) {
+    const estPOCost = Math.round(suggestedPOQty * costPrice)
+    const stockValue = Math.round(Math.max(0, stock) * costPrice)
+
+    // Add to Replenishment array (every product with movement or non-healthy status)
+    if (status !== 'HEALTHY' || effectiveAds > 0) {
       replenishmentList.push({
         id: prod.id,
         name: prod.name,
@@ -230,11 +297,13 @@ export async function calculateIntelligence(forceRefresh = false) {
         stock,
         costPrice,
         salePrice,
-        activeAds,
+        activeAds: effectiveAds,
         runwayDays,
         safetyStock,
         reorderPoint,
         suggestedPOQty,
+        estPOCost,
+        stockValue,
         status,
         trend
       })
@@ -258,8 +327,10 @@ export async function calculateIntelligence(forceRefresh = false) {
       revenue90: sales.revenue90
     })
 
-    // --- Engine 3: Profitability & Capital Quadrants ---
-    const grossMarginPct = costPrice > 0 ? Number((((salePrice - costPrice) / costPrice) * 100).toFixed(1)) : 0
+    // --- Engine 3: Profitability & Capital Quadrants (Pre-Tax Gross Margin %) ---
+    const grossMarginPct = salePrice > 0 && costPrice > 0
+      ? Number((((salePrice - costPrice) / salePrice) * 100).toFixed(1))
+      : 0
     let quadrant: 'STAR' | 'CASH_COW' | 'NICHE_GEM' | 'DRAIN' = 'DRAIN'
 
     // Margin threshold: 12%, Volume threshold: 15 units/month
@@ -287,11 +358,21 @@ export async function calculateIntelligence(forceRefresh = false) {
     })
   }
 
-  // Sort replenishment: critical items first, then by lowest runway
+  // Sort replenishment: active stockouts & critical items first, dormant 0-sale stockouts after active ones
   replenishmentList.sort((a, b) => {
     const priority = { STOCKOUT: 0, CRITICAL_RUNOUT: 1, REORDER_DUE: 2, OVERSTOCKED: 3, DEAD_STOCK: 4, HEALTHY: 5 }
     if (priority[a.status] !== priority[b.status]) {
       return priority[a.status] - priority[b.status]
+    }
+    if (a.status === 'STOCKOUT' && b.status === 'STOCKOUT') {
+      // Active stockouts (with sales) before dormant stockouts (0 sales), sorted by highest ADS
+      if ((a.activeAds > 0) !== (b.activeAds > 0)) {
+        return a.activeAds > 0 ? -1 : 1
+      }
+      return b.activeAds - a.activeAds
+    }
+    if (a.status === 'DEAD_STOCK' && b.status === 'DEAD_STOCK') {
+      return (b.stockValue || 0) - (a.stockValue || 0)
     }
     return a.runwayDays - b.runwayDays
   })
@@ -442,56 +523,69 @@ export async function calculateIntelligence(forceRefresh = false) {
     }
   }
 
-  // 6. Live Weekly Forecast Validation Scorecard (Past 7 Days Realized vs Prior Week Forecast)
-  let totalPredicted7d = 0
-  let totalActual7d = 0
+  // 6. Live 30-Day Forecast Validation Scorecard (Past 30 Days Realized vs Pre-30d Baseline Forecast)
+  let totalPredicted30d = 0
+  let totalActual30d = 0
   const validatedItems: any[] = []
 
   for (const [key, s] of salesMap.entries()) {
-    const act7 = Number(s.actualQty7 || 0)
-    let pred7 = 0
-    if (s.voucherCount <= 3) {
-      pred7 = Math.ceil((Number(s.qty90 || 0) / 90) * 7)
+    const act30 = Number(s.qty30 || 0)
+
+    // Reconstruct the exact forecasting model as of 30 days ago (zero data leakage from past 30 days)
+    const priorAds14 = Number((Number(s.priorCapped14 || 0) / 14).toFixed(4))
+    const priorAds30 = Number((Number(s.priorCapped30 || 0) / 30).toFixed(4))
+    const priorAds60 = Number((Number(s.priorCapped60 || 0) / 60).toFixed(4))
+    const isPriorIntermittent = Number(s.priorVoucherCount60 || 0) <= 3 && Number(s.priorVoucherCount60 || 0) > 0
+
+    let priorBlendRate = 0
+    if (isPriorIntermittent) {
+      priorBlendRate = Number(s.priorQty60 || 0) / 60
+    } else if (priorAds60 > 0 && (priorAds14 / priorAds60) <= 0.75) {
+      priorBlendRate = priorAds14
+    } else if (priorAds14 > 0 || priorAds30 > 0) {
+      priorBlendRate = (priorAds14 * 0.6) + (priorAds30 * 0.4)
     } else {
-      pred7 = Math.ceil((Number(s.priorQty14to7 || 0) / 14) * 7)
+      priorBlendRate = Number(s.priorQty60 || 0) / 60
     }
 
-    if (pred7 > 0 || act7 > 0) {
-      totalPredicted7d += pred7
-      totalActual7d += act7
+    const pred30 = Math.ceil(priorBlendRate * 30)
 
-      const diff = act7 - pred7
-      const maxVal = Math.max(act7, pred7)
+    if (pred30 > 0 || act30 > 0) {
+      totalPredicted30d += pred30
+      totalActual30d += act30
+
+      const diff = act30 - pred30
+      const maxVal = Math.max(act30, pred30)
       const accuracyPct = maxVal > 0 ? Math.round((1 - Math.abs(diff) / maxVal) * 100) : 100
 
       let status: 'EXACT_MATCH' | 'CLOSE' | 'DEMAND_SURGE' | 'DEMAND_DIP' = 'CLOSE'
       if (accuracyPct >= 85) status = 'EXACT_MATCH'
       else if (accuracyPct >= 70) status = 'CLOSE'
-      else if (act7 > pred7) status = 'DEMAND_SURGE'
+      else if (act30 > pred30) status = 'DEMAND_SURGE'
       else status = 'DEMAND_DIP'
 
       validatedItems.push({
         name: s.name || key,
-        predicted: pred7,
-        actual: act7,
+        predicted: pred30,
+        actual: act30,
         variance: diff,
         accuracyPct,
         status,
-        isSpike: act7 > (pred7 * 3.5) && act7 >= 40
+        isSpike: act30 > (pred30 * 3.5) && act30 >= 40
       })
     }
   }
 
   validatedItems.sort((a, b) => b.actual - a.actual)
-  const catalogAccuracy = totalActual7d > 0
-    ? Math.round((1 - Math.abs(totalActual7d - totalPredicted7d) / Math.max(totalActual7d, totalPredicted7d)) * 100)
+  const catalogAccuracy = totalActual30d > 0
+    ? Math.round((1 - Math.abs(totalActual30d - totalPredicted30d) / Math.max(totalActual30d, totalPredicted30d)) * 100)
     : 100
 
   const weeklyScorecard = {
-    period: 'Past 7-Day Performance (Forecast vs Actual Invoices)',
+    period: 'Past 30-Day Performance (Pre-30d Forecast vs Actual Invoices)',
     catalogAccuracy,
-    totalPredictedUnits: totalPredicted7d,
-    totalActualUnits: totalActual7d,
+    totalPredictedUnits: totalPredicted30d,
+    totalActualUnits: totalActual30d,
     surgeCount: validatedItems.filter(i => i.status === 'DEMAND_SURGE').length,
     matchCount: validatedItems.filter(i => i.status === 'EXACT_MATCH' || i.status === 'CLOSE').length,
     topValidatedItems: validatedItems.slice(0, 15)

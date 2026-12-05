@@ -45,32 +45,36 @@ function paginateLedger(
 
   const isSm = style === 'sm'
   const fontName = isSm ? 'Inter' : 'times'
-  const particularsWidth = isSm ? 225 : 230
-  const baseRowH = isSm ? 15 : 13.5
-  const paddingH = isSm ? 5.6 : 5.0
+  const particularsWidth = isSm ? 215 : 225
+  const vchTypeWidth = isSm ? 57 : 48
+  const vchNoWidth = isSm ? 45 : 46
+  const baseRowH = isSm ? 15.2 : 13.8
+  const paddingH = isSm ? 5.8 : 5.2
 
   doc.setFont(fontName, 'normal')
   doc.setFontSize(8)
 
   const txHeights = txs.map(tx => {
-    const lines = doc.splitTextToSize(tx.particulars || '', particularsWidth).length
-    return Math.max(baseRowH, lines * 9.6 + paddingH)
+    const pLines = doc.splitTextToSize(tx.particulars || '', particularsWidth).length
+    const vtLines = doc.splitTextToSize(tx.vchType || '', vchTypeWidth).length
+    const vnLines = doc.splitTextToSize(tx.vchNo || '', vchNoWidth).length
+    const maxLines = Math.max(pLines, vtLines, vnLines)
+    return Math.max(baseRowH, maxLines * 9.8 + paddingH)
   })
 
   // Foot heights & reserves
   const headH = isSm ? 20 : 18
   const broughtForwardH = isSm ? 16 : 14
-  const intermediateBottomReserve = isSm ? 28 : 26 // Carried Over row + continued note
-  const lastPageBottomReserve = isSm ? 66 : 56 // Totals + Closing + Balanced Total + note
+  const intermediateBottomReserve = isSm ? 30 : 28 // Carried Over row + continued note
+  const lastPageBottomReserve = isSm ? 68 : 58 // Totals + Closing + Balanced Total + note
 
   // Available vertical heights on A4 (841.89 pt)
   // AutoTable bottom margin is 35 pt (cutoff at 806.89 pt)
-  // Page 1: SM startY ~146-150 pt => 800 - 150 = 650 pt. We set 648 pt limit.
-  // Page 1: Classic startY ~145 pt => 800 - 145 = 655 pt. We set 645 pt limit.
-  const page1MaxAvailable = isSm ? 648 : 645
+  // Page 1: SM startY ~146-150 pt => 800 - 150 = 650 pt.
+  const page1MaxAvailable = isSm ? 640 : 638
 
-  // Subpages: startY ~44 pt => 800 - 44 = 756 pt. We set 745 pt limit.
-  const subPageMaxAvailable = isSm ? 748 : 740
+  // Subpages: startY ~44 pt => 800 - 44 = 756 pt.
+  const subPageMaxAvailable = isSm ? 740 : 732
 
   // Check if ALL transactions fit on Page 1 as a single page
   const totalTxHeight = txHeights.reduce((sum, h) => sum + h, 0)
@@ -751,7 +755,7 @@ export function generateLedgerVectorPdf(
         columnStyles: {
           0: { cellWidth: 58, halign: 'left' },
           1: { cellWidth: 'auto', halign: 'left' },
-          2: { cellWidth: 54, halign: 'center' },
+          2: { cellWidth: 64, halign: 'center' },
           3: { cellWidth: 52, halign: 'center' },
           4: { cellWidth: 74, halign: 'right' },
           5: { cellWidth: 74, halign: 'right' }

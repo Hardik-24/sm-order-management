@@ -1,5 +1,8 @@
 const { PrismaClient } = require('@prisma/client');
 const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { execFileSync } = require('child_process');
 
 const directUrl = "postgresql://postgres.xfzvkqjkbwwdqtxgasrh:csYX9pwTCZyZC5IZ@aws-0-ap-south-1.pooler.supabase.com:5432/postgres";
 const prisma = new PrismaClient({
@@ -9,6 +12,80 @@ const prisma = new PrismaClient({
 function esc(val) {
   if (val === null || val === undefined) return 'NULL';
   return `'${String(val).replace(/'/g, "''")}'`;
+}
+
+function fetchSupplierInvoiceMapFromClone() {
+  const map = new Map();
+  try {
+    let cloneDir = process.env.BUSY_CLONE_DIR || '';
+    if (!cloneDir) {
+      for (const cfgPath of [path.join(__dirname, '..', 'config.json'), path.join(process.cwd(), 'config.json'), path.join(process.cwd(), 'sync_agent', 'config.json')]) {
+        if (fs.existsSync(cfgPath)) {
+          try {
+            const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+            if (cfg && (cfg.BusyCloneDir || cfg.CloneDir)) {
+              cloneDir = cfg.BusyCloneDir || cfg.CloneDir;
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+    }
+    if (!cloneDir) cloneDir = 'D:\\BusyWin Data\\SM\\Clone';
+    if (!fs.existsSync(cloneDir)) return map;
+
+    const ps32 = 'C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe';
+    const psExe = fs.existsSync(ps32) ? ps32 : 'powershell.exe';
+    const tmpScript = path.join(os.tmpdir(), 'sm_fetch_supp_bills.ps1');
+    const psBody = `
+$cloneDir = '${cloneDir.replace(/'/g, "''")}'
+$db = Get-ChildItem -Path $cloneDir -Filter 'db1*.bds' | Select-Object -First 1
+if (-not $db) { exit 0 }
+$tmp = Join-Path $env:TEMP 'sm_supp_bill_snap.bds'
+try {
+  $in = [System.IO.File]::Open($db.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+  $out = [System.IO.File]::Create($tmp)
+  $in.CopyTo($out); $out.Close(); $in.Close()
+} catch {
+  Copy-Item $db.FullName $tmp -Force -ErrorAction Stop
+}
+$conn = New-Object -ComObject ADODB.Connection
+$opened = $false
+foreach ($prov in @('Microsoft.Jet.OLEDB.4.0', 'Microsoft.ACE.OLEDB.12.0', 'Microsoft.ACE.OLEDB.16.0')) {
+  try { $conn.Open("Provider=$prov;Data Source=$tmp;Jet OLEDB:Database Password=ILoveMyINDIA;Mode=Read;"); $opened = $true; break } catch {}
+}
+if (-not $opened) { exit 0 }
+$rs = $conn.Execute('SELECT t1.VchNo, v.PurchaseBillNo FROM Tran1 t1 INNER JOIN VchOtherInfo v ON t1.VchCode = v.VchCode WHERE t1.VchType = 2 AND t1.Cancelled = False')
+$list = New-Object System.Collections.Generic.List[PSCustomObject]
+while (-not $rs.EOF) {
+  $vNo = $rs.Fields.Item('VchNo').Value
+  $bNo = $rs.Fields.Item('PurchaseBillNo').Value
+  if ($vNo -ne $null -and $bNo -ne $null -and "$bNo".Trim() -ne '') {
+    $list.Add([PSCustomObject]@{ v = "$vNo".Trim(); b = "$bNo".Trim() })
+  }
+  $rs.MoveNext()
+}
+$conn.Close()
+Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+$list | ConvertTo-Json -Compress
+`;
+    fs.writeFileSync(tmpScript, psBody, 'utf8');
+    const stdout = execFileSync(psExe, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpScript], { timeout: 25000, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
+    try { fs.unlinkSync(tmpScript); } catch (_) {}
+    const trimmed = (stdout || '').trim();
+    if (trimmed) {
+      const parsed = JSON.parse(trimmed);
+      const arr = Array.isArray(parsed) ? parsed : [parsed];
+      for (const row of arr) {
+        if (row && row.v && row.b) {
+          map.set(String(row.v).trim(), String(row.b).trim());
+        }
+      }
+    }
+  } catch (e) {
+    console.log(`  [Supplier Bill Lookup Note] Skipped (${e.message || 'non-fatal'})`);
+  }
+  return map;
 }
 
 async function runSync() {
@@ -608,6 +685,11 @@ async function runSync() {
   if (data.purchases && data.purchases.length > 0) {
     console.log(`\n[6/6] Syncing ${data.purchases.length} Purchase Invoices (busy_purchases)...`);
 
+    const suppBillMap = fetchSupplierInvoiceMapFromClone();
+    if (suppBillMap.size > 0) {
+      console.log(`  -> Loaded ${suppBillMap.size} supplier bill numbers from BUSY Clone (VchOtherInfo.PurchaseBillNo).`);
+    }
+
     const purchChunkSize = 100;
     let purchSyncedCount = 0;
 
@@ -629,16 +711,18 @@ async function runSync() {
         const sgst = Number(p.sgstAmount) || 0;
         const igst = Number(p.igstAmount) || 0;
         const itemsJson = JSON.stringify(itemsArr);
-        return `(gen_random_uuid(), ${esc(p.voucherNo)}, ${p.voucherType || 2}, ${esc(p.series || 'Main')}, '${p.voucherDate}'::timestamp, ${esc(p.supplierCode)}, ${esc(p.supplierName)}, ${tot}, ${taxable}, ${taxAmt}, ${cgst}, ${sgst}, ${igst}, ${iCount}, ${esc(itemsJson)}::jsonb, NOW(), NOW())`;
+        const suppInvNo = (p.supplierInvoiceNo || suppBillMap.get(String(p.voucherNo || '').trim()) || null);
+        return `(gen_random_uuid(), ${esc(p.voucherNo)}, ${esc(suppInvNo)}, ${p.voucherType || 2}, ${esc(p.series || 'Main')}, '${p.voucherDate}'::timestamp, ${esc(p.supplierCode)}, ${esc(p.supplierName)}, ${tot}, ${taxable}, ${taxAmt}, ${cgst}, ${sgst}, ${igst}, ${iCount}, ${esc(itemsJson)}::jsonb, NOW(), NOW())`;
       }).join(',');
 
       await prisma.$executeRawUnsafe(`
         INSERT INTO busy_purchases (
-          id, "voucherNo", "voucherType", series, "voucherDate", "supplierCode", "supplierName",
+          id, "voucherNo", "supplierInvoiceNo", "voucherType", series, "voucherDate", "supplierCode", "supplierName",
           "totalAmount", "taxableAmount", "taxAmount", "cgstAmount", "sgstAmount", "igstAmount", "itemCount", items, "createdAt", "updatedAt"
         )
         VALUES ${valuesList}
         ON CONFLICT ("voucherNo") DO UPDATE SET
+          "supplierInvoiceNo" = COALESCE(EXCLUDED."supplierInvoiceNo", busy_purchases."supplierInvoiceNo"),
           "voucherType" = EXCLUDED."voucherType",
           series = EXCLUDED.series,
           "voucherDate" = EXCLUDED."voucherDate",

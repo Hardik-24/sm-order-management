@@ -33,13 +33,15 @@ export default defineEventHandler(async (event) => {
       if (existing) {
         const approvedQty = itm.approvedQuantity !== undefined ? Number(itm.approvedQuantity) : (existing.approvedQuantity ?? existing.quantity)
         const unitPrice = itm.unitPrice !== undefined ? Number(itm.unitPrice) : Number(existing.unitPrice)
+        const isTaxInclusive = itm.isTaxInclusive !== undefined ? Boolean(itm.isTaxInclusive) : existing.isTaxInclusive
         newTotal += (approvedQty * unitPrice)
 
         await prisma.orderItem.update({
           where: { id: itm.id },
           data: {
             approvedQuantity: approvedQty,
-            unitPrice: unitPrice
+            unitPrice: unitPrice,
+            isTaxInclusive
           }
         })
       }

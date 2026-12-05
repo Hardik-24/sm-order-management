@@ -36,25 +36,8 @@ function getSafeStoragePath(): string {
   }
 }
 
-let schemaEnsured = false
-async function ensureCustomerPinColumns() {
-  if (schemaEnsured) return
-  try {
-    await prisma.$executeRawUnsafe(`
-      ALTER TABLE "customers" 
-      ADD COLUMN IF NOT EXISTS "latitude" DOUBLE PRECISION,
-      ADD COLUMN IF NOT EXISTS "longitude" DOUBLE PRECISION,
-      ADD COLUMN IF NOT EXISTS "landmark" TEXT;
-    `)
-    schemaEnsured = true
-  } catch (e) {
-    console.warn('Could not alter customers table in Supabase:', e)
-  }
-}
-
 export async function syncPinsFromDatabase() {
   try {
-    await ensureCustomerPinColumns()
     const records = await prisma.customer.findMany({
       where: {
         latitude: { not: null },
@@ -118,7 +101,6 @@ export async function saveCustomerPin(customerIdOrKeys: string | string[], pin: 
 
   // 2. Persist directly to Supabase Postgres database
   try {
-    await ensureCustomerPinColumns()
     for (const key of keys) {
       if (!key || typeof key !== 'string') continue
       await prisma.$executeRawUnsafe(
@@ -164,7 +146,6 @@ export async function deleteCustomerPin(customerIdOrKeys: string | string[]) {
 
   // 2. Clear in Supabase Postgres database
   try {
-    await ensureCustomerPinColumns()
     for (const key of keys) {
       if (!key || typeof key !== 'string') continue
       await prisma.$executeRawUnsafe(

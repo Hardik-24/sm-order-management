@@ -82,14 +82,35 @@ export default defineEventHandler(async (event) => {
       `),
 
       // 3. Fast Moving SKUs (by total quantity sold in vouchers)
+      // 3. Top Selling SKUs (Pre-Tax Revenue)
       prisma.$queryRawUnsafe(`
         SELECT 
           item->>'name' AS name,
           item->>'sku' AS sku,
           COUNT(v.id)::int AS voucher_count,
           SUM((item->>'qty')::numeric)::numeric AS qty_sold,
-          SUM((item->>'amount')::numeric)::numeric AS revenue,
-          ROUND(AVG((item->>'rate')::numeric), 2)::numeric AS avg_rate
+          SUM(
+            CASE
+              WHEN COALESCE((item->>'taxableAmount')::numeric, 0) > 0
+               AND COALESCE((item->>'amount')::numeric, 0) > 0
+               AND ABS((COALESCE((item->>'taxableAmount')::numeric, 0) + COALESCE((item->>'taxAmount')::numeric, 0)) - (item->>'amount')::numeric) <= 1
+              THEN (item->>'taxableAmount')::numeric
+              WHEN COALESCE((item->>'isTaxInclusive')::boolean, true) AND COALESCE((item->>'taxRate')::numeric, 18) > 0
+              THEN ROUND((item->>'amount')::numeric / (1 + (COALESCE((item->>'taxRate')::numeric, 18) / 100.0)), 2)
+              ELSE (item->>'amount')::numeric
+            END
+          )::numeric AS revenue,
+          ROUND(AVG(
+            CASE
+              WHEN COALESCE((item->>'taxableAmount')::numeric, 0) > 0
+               AND (item->>'qty')::numeric > 0
+               AND ABS((COALESCE((item->>'taxableAmount')::numeric, 0) + COALESCE((item->>'taxAmount')::numeric, 0)) - (item->>'amount')::numeric) <= 1
+              THEN (item->>'taxableAmount')::numeric / (item->>'qty')::numeric
+              WHEN COALESCE((item->>'isTaxInclusive')::boolean, true) AND COALESCE((item->>'taxRate')::numeric, 18) > 0
+              THEN (item->>'rate')::numeric / (1 + (COALESCE((item->>'taxRate')::numeric, 18) / 100.0))
+              ELSE (item->>'rate')::numeric
+            END
+          ), 2)::numeric AS avg_rate
         FROM busy_vouchers v,
         LATERAL jsonb_array_elements(v.items::jsonb) AS item
         WHERE (item->>'qty')::numeric > 0 
@@ -101,15 +122,35 @@ export default defineEventHandler(async (event) => {
         LIMIT 20
       `),
 
-      // 4. Top Revenue Generating SKUs
+      // 4. Top Revenue Generating SKUs (Pre-Tax Revenue)
       prisma.$queryRawUnsafe(`
         SELECT 
           item->>'name' AS name,
           item->>'sku' AS sku,
           COUNT(v.id)::int AS voucher_count,
           SUM((item->>'qty')::numeric)::numeric AS qty_sold,
-          SUM((item->>'amount')::numeric)::numeric AS revenue,
-          ROUND(AVG((item->>'rate')::numeric), 2)::numeric AS avg_rate
+          SUM(
+            CASE
+              WHEN COALESCE((item->>'taxableAmount')::numeric, 0) > 0
+               AND COALESCE((item->>'amount')::numeric, 0) > 0
+               AND ABS((COALESCE((item->>'taxableAmount')::numeric, 0) + COALESCE((item->>'taxAmount')::numeric, 0)) - (item->>'amount')::numeric) <= 1
+              THEN (item->>'taxableAmount')::numeric
+              WHEN COALESCE((item->>'isTaxInclusive')::boolean, true) AND COALESCE((item->>'taxRate')::numeric, 18) > 0
+              THEN ROUND((item->>'amount')::numeric / (1 + (COALESCE((item->>'taxRate')::numeric, 18) / 100.0)), 2)
+              ELSE (item->>'amount')::numeric
+            END
+          )::numeric AS revenue,
+          ROUND(AVG(
+            CASE
+              WHEN COALESCE((item->>'taxableAmount')::numeric, 0) > 0
+               AND (item->>'qty')::numeric > 0
+               AND ABS((COALESCE((item->>'taxableAmount')::numeric, 0) + COALESCE((item->>'taxAmount')::numeric, 0)) - (item->>'amount')::numeric) <= 1
+              THEN (item->>'taxableAmount')::numeric / (item->>'qty')::numeric
+              WHEN COALESCE((item->>'isTaxInclusive')::boolean, true) AND COALESCE((item->>'taxRate')::numeric, 18) > 0
+              THEN (item->>'rate')::numeric / (1 + (COALESCE((item->>'taxRate')::numeric, 18) / 100.0))
+              ELSE (item->>'rate')::numeric
+            END
+          ), 2)::numeric AS avg_rate
         FROM busy_vouchers v,
         LATERAL jsonb_array_elements(v.items::jsonb) AS item
         WHERE (item->>'qty')::numeric > 0 
@@ -263,13 +304,23 @@ export default defineEventHandler(async (event) => {
         ORDER BY ym ASC
       `),
 
-      // 13. Category Revenue Share from Invoices
+      // 13. Category Revenue Share from Invoices (Pre-Tax Revenue)
       prisma.$queryRawUnsafe(`
         SELECT 
           COALESCE(c.name, 'Uncategorized') AS category_name,
           COUNT(DISTINCT v.id)::int AS invoice_count,
           COALESCE(SUM((item->>'qty')::numeric), 0)::numeric AS total_qty,
-          COALESCE(SUM((item->>'amount')::numeric), 0)::numeric AS revenue
+          COALESCE(SUM(
+            CASE
+              WHEN COALESCE((item->>'taxableAmount')::numeric, 0) > 0
+               AND COALESCE((item->>'amount')::numeric, 0) > 0
+               AND ABS((COALESCE((item->>'taxableAmount')::numeric, 0) + COALESCE((item->>'taxAmount')::numeric, 0)) - (item->>'amount')::numeric) <= 1
+              THEN (item->>'taxableAmount')::numeric
+              WHEN COALESCE((item->>'isTaxInclusive')::boolean, true) AND COALESCE((item->>'taxRate')::numeric, 18) > 0
+              THEN ROUND((item->>'amount')::numeric / (1 + (COALESCE((item->>'taxRate')::numeric, 18) / 100.0)), 2)
+              ELSE (item->>'amount')::numeric
+            END
+          ), 0)::numeric AS revenue
         FROM busy_vouchers v,
         LATERAL jsonb_array_elements(v.items::jsonb) AS item
         LEFT JOIN products p ON LOWER(TRIM(p.name)) = LOWER(TRIM(item->>'name'))

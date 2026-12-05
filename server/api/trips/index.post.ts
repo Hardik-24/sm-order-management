@@ -5,7 +5,7 @@ import { isNotificationEnabled } from '~~/server/utils/notificationSettings'
 import { broadcastRealtimeEvent } from '~~/server/utils/realtimeBroadcast'
 
 export default defineEventHandler(async (event) => {
-  const user = requireRole(event, ['ADMIN', 'DELIVERY', 'SALES'])
+  const user = requireRole(event, ['ADMIN', 'SUPERVISOR', 'DELIVERY', 'SALES'])
   const body = await readBody(event)
 
   const { driverId, driverName, driverPhone, vehicleNumber, notes, stops } = body

@@ -244,37 +244,60 @@
       <!-- ========================================================================= -->
       <div v-if="subEngineTab === 'replenishment'" class="space-y-4">
         <!-- Filter Controls -->
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-gray-200">
-          <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
-            <button
-              v-for="st in ['ALL', 'CRITICAL', 'REORDER', 'STOCKOUT', 'OVERSTOCKED']"
-              :key="st"
-              @click="replenishmentFilter = st"
-              class="px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0"
-              :class="replenishmentFilter === st ? 'bg-purple-600 text-white shadow-2xs' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
-            >
-              {{ st === 'ALL' ? 'All Items' : st === 'CRITICAL' ? 'Critical (<7d)' : st === 'REORDER' ? 'Reorder Due' : st === 'STOCKOUT' ? 'Out of Stock' : 'Overstocked (>60d)' }}
-            </button>
+        <div class="flex flex-col gap-3 bg-white p-3.5 rounded-xl border border-gray-200">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              <button
+                v-for="st in ['ALL', 'CRITICAL', 'REORDER', 'STOCKOUT', 'OVERSTOCKED', 'DEAD_STOCK']"
+                :key="st"
+                @click="replenishmentFilter = st"
+                class="px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0"
+                :class="replenishmentFilter === st ? 'bg-purple-600 text-white shadow-2xs' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
+              >
+                {{ st === 'ALL' ? 'All Items' : st === 'CRITICAL' ? 'Critical (<7d)' : st === 'REORDER' ? 'Reorder Due' : st === 'STOCKOUT' ? 'Out of Stock' : st === 'OVERSTOCKED' ? 'Overstocked (>60d)' : 'Dead Stock' }}
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <div class="relative w-full sm:w-64">
+                <Search class="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  v-model="replenishmentSearch"
+                  type="text"
+                  placeholder="Search SKU or Category..."
+                  class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-gray-200 text-xs focus:ring-2 focus:ring-purple-500 outline-none"
+                />
+              </div>
+              <button
+                @click="openPOSimulator(filteredReplenishment.filter(i => i.suggestedPOQty > 0))"
+                :disabled="filteredReplenishment.filter(i => i.suggestedPOQty > 0).length === 0"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 disabled:opacity-40 transition-colors cursor-pointer shrink-0"
+                title="Audit filtered items in PO Simulator"
+              >
+                <Sparkles class="w-3.5 h-3.5" />
+                <span>Audit in PO Simulator</span>
+              </button>
+            </div>
           </div>
 
-          <div class="flex items-center gap-2">
-            <div class="relative w-full sm:w-64">
-              <Search class="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                v-model="replenishmentSearch"
-                type="text"
-                placeholder="Search SKU or Category..."
-                class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-gray-200 text-xs focus:ring-2 focus:ring-purple-500 outline-none"
-              />
+          <!-- Compact View Totals Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 text-[11px] text-gray-600">
+            <div class="flex flex-wrap items-center gap-4">
+              <span>Showing <strong class="text-gray-900">{{ filteredReplenishment.length }}</strong> items</span>
+              <span v-if="replenishmentSummary.totalPOCost > 0">
+                Est. PO Cost: <strong class="text-purple-700 font-bold">{{ formatCurrency(replenishmentSummary.totalPOCost) }}</strong>
+                <span class="text-gray-400 ml-1">({{ formatNumber(replenishmentSummary.totalPOUnits) }} units)</span>
+              </span>
+              <span v-if="replenishmentFilter === 'OVERSTOCKED' || replenishmentFilter === 'DEAD_STOCK'">
+                Stock Value: <strong class="text-slate-800 font-bold">{{ formatCurrency(replenishmentSummary.totalStockValue) }}</strong>
+              </span>
             </div>
             <button
-              @click="openPOSimulator(filteredReplenishment.filter(i => i.suggestedPOQty > 0))"
-              :disabled="filteredReplenishment.filter(i => i.suggestedPOQty > 0).length === 0"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 disabled:opacity-40 transition-colors cursor-pointer shrink-0"
-              title="Audit filtered items in PO Simulator"
+              v-if="replenishmentSortKey !== 'default'"
+              @click="replenishmentSortKey = 'default'"
+              class="text-[11px] font-semibold text-purple-700 hover:underline cursor-pointer"
             >
-              <Sparkles class="w-3.5 h-3.5" />
-              <span>Audit in PO Simulator</span>
+              Reset Sort
             </button>
           </div>
         </div>
@@ -287,12 +310,23 @@
                 <tr>
                   <th class="py-3 px-3">Product Name</th>
                   <th class="py-3 px-2">Category</th>
-                  <th class="py-3 px-2 text-right">In Stock</th>
-                  <th class="py-3 px-2 text-right">Daily Sales (ADS)</th>
-                  <th class="py-3 px-2 text-center">Runway</th>
+                  <th @click="toggleReplenishmentSort('stock')" class="py-3 px-2 text-right cursor-pointer hover:text-gray-800 select-none" title="Sort by In Stock">
+                    In Stock {{ replenishmentSortKey === 'stock' ? (replenishmentSortDir === 'asc' ? '↑' : '↓') : '' }}
+                  </th>
+                  <th @click="toggleReplenishmentSort('activeAds')" class="py-3 px-2 text-right cursor-pointer hover:text-gray-800 select-none" title="Sort by Daily Sales (ADS)">
+                    Daily Sales (ADS) {{ replenishmentSortKey === 'activeAds' ? (replenishmentSortDir === 'asc' ? '↑' : '↓') : '' }}
+                  </th>
+                  <th @click="toggleReplenishmentSort('runwayDays')" class="py-3 px-2 text-center cursor-pointer hover:text-gray-800 select-none" title="Sort by Runway">
+                    Runway {{ replenishmentSortKey === 'runwayDays' ? (replenishmentSortDir === 'asc' ? '↑' : '↓') : '' }}
+                  </th>
                   <th class="py-3 px-2 text-right">Safety Stock</th>
                   <th class="py-3 px-2 text-right">Reorder Point (ROP)</th>
-                  <th class="py-3 px-2 text-right">Suggested Order</th>
+                  <th @click="toggleReplenishmentSort('suggestedPOQty')" class="py-3 px-2 text-right cursor-pointer hover:text-gray-800 select-none" title="Sort by Suggested Order Qty">
+                    Suggested Order {{ replenishmentSortKey === 'suggestedPOQty' ? (replenishmentSortDir === 'asc' ? '↑' : '↓') : '' }}
+                  </th>
+                  <th @click="toggleReplenishmentSort('estPOCost')" class="py-3 px-2 text-right cursor-pointer hover:text-gray-800 select-none" title="Sort by Est. PO Cost (₹)">
+                    Est. PO Cost {{ replenishmentSortKey === 'estPOCost' ? (replenishmentSortDir === 'asc' ? '↑' : '↓') : '' }}
+                  </th>
                   <th class="py-3 px-2 text-center">Status</th>
                   <th class="py-3 px-3 text-center">Action</th>
                 </tr>
@@ -303,8 +337,21 @@
                   :key="item.id"
                   class="hover:bg-purple-50/30 transition-colors"
                 >
-                  <td class="py-3 px-3 font-semibold text-gray-900 max-w-[220px] truncate" :title="item.name">
-                    {{ item.name }}
+                  <td class="py-3 px-3 max-w-[230px]">
+                    <div class="font-semibold text-gray-900 truncate" :title="item.name">
+                      {{ item.name }}
+                    </div>
+                    <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                      <span v-if="item.trend === 'GROWING'" class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        ↑ Growing
+                      </span>
+                      <span v-else-if="item.trend === 'DECLINING'" class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                        ↓ Declining
+                      </span>
+                      <span v-if="item.status === 'STOCKOUT' && item.activeAds === 0" class="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-gray-100 text-gray-500">
+                        Dormant (0 sales)
+                      </span>
+                    </div>
                   </td>
                   <td class="py-3 px-2 text-gray-500">
                     {{ item.category }}
@@ -331,6 +378,15 @@
                   </td>
                   <td class="py-3 px-2 text-right font-black text-purple-700">
                     {{ item.suggestedPOQty > 0 ? item.suggestedPOQty + ' units' : '—' }}
+                  </td>
+                  <td class="py-3 px-2 text-right font-semibold tabular-nums">
+                    <span v-if="item.estPOCost > 0" class="text-gray-900">
+                      {{ formatCurrency(item.estPOCost) }}
+                    </span>
+                    <span v-else-if="(item.status === 'OVERSTOCKED' || item.status === 'DEAD_STOCK') && item.stockValue > 0" class="text-[11px] text-slate-500" title="Current Stock Value">
+                      Stock: {{ formatCurrency(item.stockValue) }}
+                    </span>
+                    <span v-else class="text-gray-300">—</span>
                   </td>
                   <td class="py-3 px-2 text-center">
                     <span 
@@ -362,7 +418,7 @@
       <!-- SUB-ENGINE 2: TRENDS & DEMAND FORECASTING -->
       <!-- ========================================================================= -->
       <div v-if="subEngineTab === 'trends'" class="space-y-4">
-        <!-- LIVE WEEKLY FORECAST VALIDATION SCORECARD (Improvement #5) -->
+        <!-- LIVE 30-DAY FORECAST VALIDATION SCORECARD -->
         <div v-if="data?.weeklyScorecard" class="bg-gradient-to-r from-emerald-500/10 via-teal-500/5 to-transparent border border-emerald-200 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div class="flex items-center gap-2.5">
@@ -371,13 +427,13 @@
               </div>
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
-                  <h3 class="text-sm sm:text-base font-bold text-gray-900">Weekly Forecast Validation Scorecard</h3>
+                  <h3 class="text-sm sm:text-base font-bold text-gray-900">30-Day Forecast Validation Scorecard</h3>
                   <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
                     Live Realized Tracking
                   </span>
                 </div>
                 <p class="text-xs text-gray-600 mt-0.5">
-                  Validates the past 7-day predicted demand against actual invoices received this week to verify algorithm precision.
+                  Validates the 30-day demand predicted 30 days ago (pre-30d baseline) against actual BUSY invoices realized over the past 30 days.
                 </p>
               </div>
             </div>
@@ -402,16 +458,16 @@
               <div class="mt-1 text-xl sm:text-2xl font-black text-emerald-700">
                 {{ data.weeklyScorecard.catalogAccuracy }}%
               </div>
-              <span class="text-[10px] text-gray-400">Past 7 days aggregate</span>
+              <span class="text-[10px] text-gray-400">Past 30 days aggregate</span>
             </div>
 
             <!-- 2. Predicted Units -->
             <div class="bg-white rounded-xl p-3 border border-gray-200 shadow-2xs">
-              <span class="text-[10px] font-bold text-gray-500 uppercase">Predicted 7-Day Units</span>
+              <span class="text-[10px] font-bold text-gray-500 uppercase">Predicted 30-Day Units</span>
               <div class="mt-1 text-xl sm:text-2xl font-black text-indigo-900">
                 {{ formatNumber(data.weeklyScorecard.totalPredictedUnits) }}
               </div>
-              <span class="text-[10px] text-indigo-600 font-medium">Prior baseline pace</span>
+              <span class="text-[10px] text-indigo-600 font-medium">Pre-30d baseline pace</span>
             </div>
 
             <!-- 3. Actual Units Sold -->
@@ -420,7 +476,7 @@
               <div class="mt-1 text-xl sm:text-2xl font-black text-gray-900">
                 {{ formatNumber(data.weeklyScorecard.totalActualUnits) }}
               </div>
-              <span class="text-[10px] text-gray-500">Live BUSY invoices</span>
+              <span class="text-[10px] text-gray-500">Live BUSY invoices (30d)</span>
             </div>
 
             <!-- 4. Demand Matches -->
@@ -436,8 +492,8 @@
           <!-- Expandable Line-by-Line Audit Table -->
           <div v-if="showScorecardAudit" class="bg-white rounded-xl border border-emerald-200 overflow-hidden shadow-2xs animate-in fade-in duration-200">
             <div class="p-3 bg-emerald-50/50 border-b border-emerald-100 flex items-center justify-between">
-              <span class="text-xs font-bold uppercase text-emerald-900">Top Validated Products This Week</span>
-              <span class="text-[11px] text-gray-500">Predicted (prior pace) vs Actual (billed this week)</span>
+              <span class="text-xs font-bold uppercase text-emerald-900">Top Validated Products (Past 30 Days)</span>
+              <span class="text-[11px] text-gray-500">Predicted (pre-30d pace) vs Actual (billed past 30 days)</span>
             </div>
 
             <div class="overflow-x-auto">
@@ -652,9 +708,9 @@
                   <th class="py-3 px-3">Product Name</th>
                   <th class="py-3 px-2">Category</th>
                   <th class="py-3 px-2 text-center">Quadrant</th>
-                  <th class="py-3 px-2 text-right">Cost Price</th>
-                  <th class="py-3 px-2 text-right">Selling Price</th>
-                  <th class="py-3 px-2 text-right">Gross Margin %</th>
+                  <th class="py-3 px-2 text-right">Cost Price (Pre-Tax)</th>
+                  <th class="py-3 px-2 text-right">Selling Price (Pre-Tax)</th>
+                  <th class="py-3 px-2 text-right">Gross Margin % (Pre-Tax)</th>
                   <th class="py-3 px-2 text-right">30d Sold Units</th>
                   <th class="py-3 px-3 text-right">Capital Locked</th>
                 </tr>
@@ -905,6 +961,17 @@ const subEngineTab = ref<'replenishment' | 'trends' | 'profitability' | 'custome
 // Search & Filter States
 const replenishmentFilter = ref('ALL')
 const replenishmentSearch = ref('')
+const replenishmentSortKey = ref<'default' | 'stock' | 'activeAds' | 'runwayDays' | 'suggestedPOQty' | 'estPOCost'>('default')
+const replenishmentSortDir = ref<'asc' | 'desc'>('desc')
+
+function toggleReplenishmentSort(key: 'stock' | 'activeAds' | 'runwayDays' | 'suggestedPOQty' | 'estPOCost') {
+  if (replenishmentSortKey.value === key) {
+    replenishmentSortDir.value = replenishmentSortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    replenishmentSortKey.value = key
+    replenishmentSortDir.value = key === 'runwayDays' ? 'asc' : 'desc'
+  }
+}
 
 const trendFilter = ref('ALL')
 const trendSearch = ref('')
@@ -955,20 +1022,43 @@ const filteredReplenishment = computed(() => {
   let list = data.value.replenishment
 
   if (replenishmentFilter.value === 'CRITICAL') {
-    list = list.filter((i: any) => i.status === 'CRITICAL_RUNOUT' || i.runwayDays < 7)
+    list = list.filter((i: any) => i.status === 'CRITICAL_RUNOUT' || (i.status !== 'STOCKOUT' && i.runwayDays < 7))
   } else if (replenishmentFilter.value === 'REORDER') {
     list = list.filter((i: any) => i.suggestedPOQty > 0)
   } else if (replenishmentFilter.value === 'STOCKOUT') {
     list = list.filter((i: any) => i.status === 'STOCKOUT')
   } else if (replenishmentFilter.value === 'OVERSTOCKED') {
     list = list.filter((i: any) => i.status === 'OVERSTOCKED')
+  } else if (replenishmentFilter.value === 'DEAD_STOCK') {
+    list = list.filter((i: any) => i.status === 'DEAD_STOCK')
   }
 
-  if (!replenishmentSearch.value.trim()) return list
-  const q = replenishmentSearch.value.toLowerCase().trim()
-  return list.filter((i: any) => 
-    i.name.toLowerCase().includes(q) || 
-    (i.category && i.category.toLowerCase().includes(q))
+  if (replenishmentSearch.value.trim()) {
+    const q = replenishmentSearch.value.toLowerCase().trim()
+    list = list.filter((i: any) =>
+      i.name.toLowerCase().includes(q) ||
+      (i.category && i.category.toLowerCase().includes(q))
+    )
+  }
+
+  if (replenishmentSortKey.value !== 'default') {
+    const key = replenishmentSortKey.value
+    const dir = replenishmentSortDir.value === 'asc' ? 1 : -1
+    list = [...list].sort((a: any, b: any) => (Number(a[key] || 0) - Number(b[key] || 0)) * dir)
+  }
+
+  return list
+})
+
+const replenishmentSummary = computed(() => {
+  return filteredReplenishment.value.reduce(
+    (acc: { totalPOCost: number; totalPOUnits: number; totalStockValue: number }, i: any) => {
+      acc.totalPOCost += Number(i.estPOCost || 0)
+      acc.totalPOUnits += Number(i.suggestedPOQty || 0)
+      acc.totalStockValue += Number(i.stockValue || 0)
+      return acc
+    },
+    { totalPOCost: 0, totalPOUnits: 0, totalStockValue: 0 }
   )
 })
 

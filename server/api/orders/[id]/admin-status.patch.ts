@@ -319,11 +319,6 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    // 4c. Synchronize Historical Prices if Invoice Generated
-    if (billingStatus === 'GENERATED' || targetBilling === 'GENERATED') {
-      await syncOrderHistoricalPrices(tx, id, invoiceNumber || billingUpdate.invoiceNumber || order.billingStatus?.invoiceNumber)
-    }
-
     // 5. Timeline entry
     const reasonText = notes?.trim() ? ` | Reason: ${notes.trim()}` : ''
     const changeSummary = changes.length > 0 ? changes.join(', ') : 'No status values modified'

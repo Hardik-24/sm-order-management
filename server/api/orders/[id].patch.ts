@@ -204,12 +204,62 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  const changeNotes: string[] = []
+  if (notes !== undefined && String(notes || '').trim() !== String(existingOrder.notes || '').trim()) {
+    changeNotes.push('Notes updated')
+  }
+  if (deliveryAddress !== undefined && String(deliveryAddress || '').trim() !== String(existingOrder.deliveryAddress || '').trim()) {
+    changeNotes.push('Delivery address updated')
+  }
+  if (paymentTerms && paymentTerms !== existingOrder.paymentTerms) {
+    changeNotes.push(`Payment: ${existingOrder.paymentTerms || '—'} → ${paymentTerms}`)
+  }
+  if (isUrgent !== undefined && Boolean(isUrgent) !== Boolean(existingOrder.isUrgent)) {
+    changeNotes.push(`Urgent: ${Boolean(isUrgent) ? 'Yes' : 'No'}`)
+  }
+  if (vehicleMode && updateData.vehicleMode !== existingOrder.vehicleMode) {
+    changeNotes.push(`Vehicle: ${existingOrder.vehicleMode} → ${updateData.vehicleMode}`)
+  }
+  if (items && Array.isArray(items)) {
+    const existingItemMap = new Map(existingItems.map(ei => [ei.id, ei]))
+    for (const delId of itemsToDelete) {
+      const ei = existingItemMap.get(delId)
+      if (ei) {
+        changeNotes.push(`Removed ${ei.productName} (Qty ${ei.approvedQuantity ?? ei.quantity})`)
+      }
+    }
+    for (const ci of itemsToCreate) {
+      changeNotes.push(`Added ${ci.productName} (Qty ${ci.quantity} @ ₹${ci.unitPrice})`)
+    }
+    for (const ui of itemsToUpdate) {
+      const ei = existingItemMap.get(ui.where.id)
+      if (!ei) continue
+      const oldQty = Number(ei.approvedQuantity ?? ei.quantity ?? 0)
+      const newQty = Number(ui.data.quantity ?? 0)
+      if (oldQty !== newQty) {
+        changeNotes.push(`Qty ${ei.productName}: ${oldQty} → ${newQty}`)
+      }
+      const oldRate = Number(ei.unitPrice ?? 0)
+      const newRate = Number(ui.data.unitPrice ?? 0)
+      if (Math.abs(oldRate - newRate) > 0.001) {
+        changeNotes.push(`Rate ${ei.productName}: ₹${oldRate} → ₹${newRate}`)
+      }
+      const oldInc = Boolean(ei.isTaxInclusive)
+      const newInc = Boolean(ui.data.isTaxInclusive)
+      if (oldInc !== newInc) {
+        changeNotes.push(`GST ${ei.productName}: ${oldInc ? 'Incl.' : 'Excl.'} → ${newInc ? 'Incl.' : 'Excl.'}`)
+      }
+    }
+  }
+
+  const defaultDesc = existingOrder.parentOrderId
+    ? `Batch ${existingOrder.batchNumber || ''} details were modified.`
+    : 'Order details were modified.'
+
   updateData.timeline = {
     create: {
       action: existingOrder.parentOrderId ? 'Batch Edited' : 'Order Edited',
-      description: existingOrder.parentOrderId
-        ? `Batch ${existingOrder.batchNumber || ''} details were modified.`
-        : 'Order details were modified.',
+      description: changeNotes.length > 0 ? changeNotes.join(' • ') : defaultDesc,
       performedById: user.id
     }
   }

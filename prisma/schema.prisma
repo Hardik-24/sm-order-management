@@ -664,9 +664,10 @@ model BusyVoucher {
 }
 
 model BusyPurchase {
-  id            String   @id @default(uuid())
-  voucherNo     String   @unique
-  voucherType   Int      @default(2) // 2 for Purchase
+  id                String   @id @default(uuid())
+  voucherNo         String   @unique
+  supplierInvoiceNo String?
+  voucherType       Int      @default(2) // 2 for Purchase
   series        String   @default("Main")
   voucherDate   DateTime
   supplierCode  String?
@@ -738,4 +739,22 @@ model TallyVoucherQueue {
   @@index([status], map: "idx_tally_voucher_queue_status")
   @@index([voucherNo], map: "idx_tally_voucher_queue_voucher_no")
   @@map("tally_voucher_queue")
+}
+
+model TallyVoucher {
+  id              String   @id @default(cuid())
+  voucherNo       String   @map("voucher_no")
+  voucherType     String   @map("voucher_type")
+  voucherDate     String?  @map("voucher_date")
+  reference       String?
+  referenceDate   String?  @map("reference_date")
+  partyLedgerName String?  @map("party_ledger_name")
+  narration       String?
+  totalAmount     Float?   @map("total_amount")
+  ledgerEntries   Json?    @map("ledger_entries")
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([voucherNo, voucherType], map: "uq_tally_vouchers_no_type")
+  @@index([reference], map: "idx_tally_vouchers_reference")
+  @@map("tally_vouchers")
 }

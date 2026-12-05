@@ -525,9 +525,19 @@ const isDropdownOpen = ref(false)
 const comboboxRef = ref<HTMLElement | null>(null)
 const searchInputRef = ref<HTMLInputElement | null>(null)
 
-// Date Range Filters
-const fromDate = ref('2026-04-01')
-const toDate = ref('2026-11-30')
+function formatYmdLocal(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+function getCurrentFyStartStr(now = new Date()): string {
+  const fyStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1
+  return `${fyStartYear}-04-01`
+}
+
+// Date Range Filters (Default: 1 April of current Financial Year -> Today)
+const fromDate = ref(getCurrentFyStartStr())
+const toDate = ref(formatYmdLocal(new Date()))
 const activePreset = ref<'currentFY' | 'thisMonth' | 'lastMonth' | 'allTime'>('currentFY')
 
 // Zoom & Scale State
@@ -816,18 +826,22 @@ watch(designStyle, async () => {
 
 function applyPreset(preset: 'currentFY' | 'thisMonth' | 'lastMonth' | 'allTime') {
   activePreset.value = preset
-  if (preset === 'currentFY') {
-    fromDate.value = '2026-04-01'
-    toDate.value = '2027-03-31'
+  const now = new Date()
+  const todayStr = formatYmdLocal(now)
+  const fyStartStr = getCurrentFyStartStr(now)
+
+  if (preset === 'currentFY' || preset === 'allTime') {
+    fromDate.value = fyStartStr
+    toDate.value = todayStr
   } else if (preset === 'thisMonth') {
-    fromDate.value = '2026-11-01'
-    toDate.value = '2026-11-30'
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+    fromDate.value = formatYmdLocal(startOfMonth)
+    toDate.value = todayStr
   } else if (preset === 'lastMonth') {
-    fromDate.value = '2026-10-01'
-    toDate.value = '2026-10-31'
-  } else if (preset === 'allTime') {
-    fromDate.value = '2026-04-01'
-    toDate.value = '2026-11-30'
+    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+    const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0)
+    fromDate.value = formatYmdLocal(startOfLastMonth)
+    toDate.value = formatYmdLocal(endOfLastMonth)
   }
   if (selectedParty.value) {
     fetchLedger()

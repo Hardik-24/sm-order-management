@@ -8,6 +8,8 @@
  */
 
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const { PrismaClient } = require('@prisma/client');
 try { require('dotenv').config(); } catch (_) {}
 
@@ -53,16 +55,35 @@ function queryTally(xml, timeoutMs = 15000) {
   });
 }
 
-async function getOpenTallyCompany() {
-  try {
-    const xml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>CurCmpCol</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="CurCmpCol"><TYPE>Company</TYPE><FETCH>Name</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
-    const res = await queryTally(xml, 4000);
-    const match = res.match(/<COMPANY[^>]*NAME="([^"]+)"/i) || res.match(/<NAME[^>]*>([^<]+)<\/NAME>/i);
-    if (!match) return 'SRI LAKSHMI PLYWOODS 2627';
-    return match[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
-  } catch (_) {
-    return 'SRI LAKSHMI PLYWOODS 2627';
+function getExpectedCompany() {
+  let expectedCompany = process.env.TALLY_EXPECTED_COMPANY || '';
+  if (!expectedCompany) {
+    try {
+      const candidates = [
+        path.join(__dirname, '..', 'config.json'),
+        path.join(process.cwd(), 'config.json'),
+        path.join(process.cwd(), 'sync_agent', 'config.json')
+      ];
+      for (const c of candidates) {
+        if (fs.existsSync(c)) {
+          const cfg = JSON.parse(fs.readFileSync(c, 'utf8'));
+          if (cfg && cfg.TallyCompanyName) {
+            expectedCompany = cfg.TallyCompanyName;
+            break;
+          }
+        }
+      }
+    } catch (_) {}
   }
+  return (expectedCompany || 'SRI LAKSHMI PLYWOODS 2627').trim();
+}
+
+async function getOpenTallyCompany() {
+  const xml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>CurCmpCol</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="CurCmpCol"><TYPE>Company</TYPE><FETCH>Name</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+  const res = await queryTally(xml, 4000);
+  const match = res.match(/<COMPANY[^>]*NAME="([^"]+)"/i) || res.match(/<NAME[^>]*>([^<]+)<\/NAME>/i);
+  if (!match) return null;
+  return match[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
 }
 
 async function processPendingJobs() {
@@ -92,18 +113,26 @@ async function processPendingJobs() {
     try {
       const payload = typeof job.payload === 'string' ? JSON.parse(job.payload) : job.payload;
       let tallyXml = payload.xml;
+      const expectedCompany = getExpectedCompany();
       const liveCompany = await getOpenTallyCompany();
-      const targetCompany = liveCompany || payload.companyName || 'SRI LAKSHMI PLYWOODS 2627';
+
+      if (!liveCompany) {
+        throw new Error(`SAFETY BLOCK: No company is open in Tally Prime on port ${TALLY_PORT}. Expected "${expectedCompany}".`);
+      }
+
+      if (liveCompany.trim().toUpperCase() !== expectedCompany.toUpperCase()) {
+        throw new Error(`SAFETY BLOCK: Company mismatch! Open in Tally: "${liveCompany}", but Sync Agent is configured for "${expectedCompany}". Posting aborted.`);
+      }
+
+      const targetCompany = expectedCompany;
 
       if (!tallyXml) {
         throw new Error('Missing XML payload in queue job');
       }
 
-      // Ensure XML targets the active company in Tally Prime
-      if (liveCompany) {
-        const escapedLive = liveCompany.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        tallyXml = tallyXml.replace(/<SVCURRENTCOMPANY>[\s\S]*?<\/SVCURRENTCOMPANY>/i, `<SVCURRENTCOMPANY>${escapedLive}</SVCURRENTCOMPANY>`);
-      }
+      // Ensure XML targets the verified expected company
+      const escapedTarget = targetCompany.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      tallyXml = tallyXml.replace(/<SVCURRENTCOMPANY>[\s\S]*?<\/SVCURRENTCOMPANY>/i, `<SVCURRENTCOMPANY>${escapedTarget}</SVCURRENTCOMPANY>`);
 
       console.log(`[Tally Worker] Transmitting XML to Tally Prime at http://${TALLY_HOST}:${TALLY_PORT} (Company: "${targetCompany}")...`);
       const tallyResponse = await queryTally(tallyXml, 15000);
@@ -200,10 +229,41 @@ async function processPendingJobs() {
 
 async function sendHeartbeat() {
   try {
-    const cmpXml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>CurCmpCol</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="CurCmpCol"><TYPE>Company</TYPE><FETCH>Name</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
-    const cmpRes = await queryTally(cmpXml, 4000);
-    const cmpMatch = cmpRes.match(/<COMPANY[^>]*NAME="([^"]+)"/i) || cmpRes.match(/<NAME[^>]*>([^<]+)<\/NAME>/i);
-    const company = cmpMatch ? cmpMatch[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim() : (process.env.TALLY_EXPECTED_COMPANY || 'SRI LAKSHMI PLYWOODS 2627');
+    const expectedCompany = getExpectedCompany();
+    const company = await getOpenTallyCompany();
+
+    if (!company) {
+      const noCompanyObj = {
+        tallyOnline: false,
+        port: TALLY_PORT,
+        expectedCompany,
+        error: `No company open in Tally Prime (Expected: "${expectedCompany}")`,
+        lastHeartbeat: new Date().toISOString()
+      };
+      await prisma.systemSetting.upsert({
+        where: { key: 'tally_sync_agent_status' },
+        update: { value: JSON.stringify(noCompanyObj) },
+        create: { key: 'tally_sync_agent_status', value: JSON.stringify(noCompanyObj) }
+      });
+      return;
+    }
+
+    if (company.trim().toUpperCase() !== expectedCompany.toUpperCase()) {
+      const mismatchObj = {
+        tallyOnline: false,
+        company,
+        expectedCompany,
+        port: TALLY_PORT,
+        error: `Wrong Tally company open: "${company}" (Expected: "${expectedCompany}")`,
+        lastHeartbeat: new Date().toISOString()
+      };
+      await prisma.systemSetting.upsert({
+        where: { key: 'tally_sync_agent_status' },
+        update: { value: JSON.stringify(mismatchObj) },
+        create: { key: 'tally_sync_agent_status', value: JSON.stringify(mismatchObj) }
+      });
+      return;
+    }
 
     const vtXml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>VTCol</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="VTCol"><TYPE>VoucherType</TYPE><FETCH>Name,Parent</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
     const vtRes = await queryTally(vtXml, 4000);

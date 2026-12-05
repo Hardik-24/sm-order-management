@@ -155,13 +155,33 @@
               <span class="w-2 h-2 rounded-full bg-indigo-600 animate-pulse"></span>
               Tally Prime Mapping (Fully Editable)
             </span>
-            <span class="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
-              Target: Accounting Invoice View
-            </span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span
+                v-if="isLoadingTallyDetails"
+                class="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1"
+              >
+                <Loader2 class="w-3 h-3 animate-spin" /> Loading Tally details...
+              </span>
+              <span
+                v-else-if="tallyDetailSource === 'tally'"
+                class="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200"
+              >
+                Synced from Tally
+              </span>
+              <span
+                v-else-if="tallyDetailSource === 'queue'"
+                class="text-[11px] font-semibold px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200"
+              >
+                From Posted Queue
+              </span>
+              <span class="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
+                Target: Accounting Invoice View
+              </span>
+            </div>
           </div>
 
           <!-- Top Config Controls -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <!-- Voucher Type -->
             <div>
               <div class="flex items-center justify-between mb-1">
@@ -213,6 +233,16 @@
                 v-model="form.reference"
                 :placeholder="form.voucherType === 'Purchase' ? 'e.g. PB25024493' : 'e.g. ' + form.voucherNo"
                 class="w-full text-xs font-bold px-3 py-2 rounded-lg border border-gray-300 bg-white font-mono focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+              />
+            </div>
+
+            <!-- Supplier Bill Date (For Purchase) -->
+            <div v-if="form.voucherType === 'Purchase' || voucher.voucherType === 'Purchase'">
+              <label class="block text-[11px] font-bold text-gray-700 mb-1">Supplier Bill Date</label>
+              <input 
+                type="date"
+                v-model="formDisplayReferenceDate"
+                class="w-full text-xs font-semibold px-3 py-2 rounded-lg border border-gray-300 bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
               />
             </div>
           </div>
@@ -422,7 +452,7 @@
               </button>
             </div>
 
-            <div class="border border-gray-200 rounded-xl overflow-hidden bg-white shadow-2xs">
+            <div class="border border-gray-200 rounded-xl overflow-visible bg-white shadow-2xs">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-50 border-b border-gray-200 text-[10px] font-black uppercase text-gray-500 tracking-wider">
                   <tr>
@@ -437,11 +467,18 @@
                     <!-- Ledger Name -->
                     <td class="px-3 py-2">
                       <input 
+                        v-if="idx === 0"
                         type="text"
                         v-model="entry.ledgerName"
-                        class="w-full text-xs font-semibold px-2 py-1 rounded border border-gray-300 focus:border-indigo-500 outline-none bg-white"
-                        :disabled="idx === 0"
-                        :placeholder="idx === 0 ? 'Party Ledger' : 'Select or type ledger name...'"
+                        class="w-full text-xs font-semibold px-2 py-1.5 rounded-lg border border-gray-300 bg-gray-50 text-gray-700 outline-none"
+                        disabled
+                        placeholder="Party Ledger"
+                      />
+                      <SearchCombobox
+                        v-else
+                        v-model="entry.ledgerName"
+                        :options="allTallyLedgerOptions"
+                        placeholder="Select Tally ledger..."
                       />
                     </td>
 
@@ -704,6 +741,7 @@ const form = ref<{
   voucherType: string
   voucherNo: string
   reference: string
+  referenceDate: string // YYYYMMDD
   date: string // YYYYMMDD
   partyLedgerName: string
   narration: string
@@ -713,6 +751,7 @@ const form = ref<{
   voucherType: 'Sales',
   voucherNo: '',
   reference: '',
+  referenceDate: '',
   date: '',
   partyLedgerName: '',
   narration: '',
@@ -721,10 +760,13 @@ const form = ref<{
 })
 
 const formDisplayDate = ref<string>('')
+const formDisplayReferenceDate = ref<string>('')
 const partySearchQuery = ref<string>('')
 const showPartyDropdown = ref(false)
 const isEditingParty = ref(false)
 const isPosting = ref(false)
+const isLoadingTallyDetails = ref(false)
+const tallyDetailSource = ref<'tally' | 'queue' | null>(null)
 const postFeedback = ref<{ success: boolean; message: string } | null>(null)
 
 // Stepper Progress Modal State
@@ -781,6 +823,80 @@ const filteredVoucherTypes = computed<string[]>(() => {
   }
 })
 
+const allTallyLedgerOptions = computed(() => {
+  const list = (props.availableAllLedgers && props.availableAllLedgers.length > 0)
+    ? props.availableAllLedgers
+    : activeTallyLedgers.value
+  return list.map(l => ({ label: l, value: l }))
+})
+
+const findBestMatchingTallyLedger = (targetName: string, entryType?: string): string => {
+  const list = (props.availableAllLedgers && props.availableAllLedgers.length > 0)
+    ? props.availableAllLedgers
+    : activeTallyLedgers.value
+  if (!targetName || list.length === 0) return targetName
+
+  const cleanTarget = targetName.trim().toLowerCase()
+  const exact = list.find(l => l.trim().toLowerCase() === cleanTarget)
+  if (exact) return exact
+
+  const tokenize = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9%]+/g, ' ').trim().split(/\s+/).filter(Boolean)
+
+  const targetTokens = tokenize(targetName)
+  if (targetTokens.length === 0) return ''
+
+  const keyTokens = new Set(['igst', 'cgst', 'sgst', 'input', 'output', 'purchase', 'sales', 'round', 'rounding', '5%', '12%', '18%', '28%', '9%', '6%', '2.5%', '14%'])
+  const isAccountRow = entryType === 'PURCHASE' || entryType === 'SALES'
+  const isTaxRow = entryType === 'TAX'
+
+  let bestLedger = ''
+  let bestScore = 0
+
+  for (const cand of list) {
+    const candLower = cand.toLowerCase()
+    const candTokens = tokenize(cand)
+    let score = 0
+
+    for (const t of targetTokens) {
+      if (candTokens.includes(t)) {
+        score += keyTokens.has(t) ? 4 : 2
+      } else if (candLower.includes(t)) {
+        score += keyTokens.has(t) ? 3 : 1
+      }
+    }
+
+    // Handle concatenated names like InterstatePurchaseGST@18%
+    if (isAccountRow) {
+      if (candLower.includes('input') || candLower.includes('output')) score -= 10
+      if (entryType === 'PURCHASE' && candLower.includes('purchase')) score += 5
+      if (entryType === 'SALES' && candLower.includes('sales')) score += 5
+      if ((cleanTarget.includes('igst') || cleanTarget.includes('interstate')) && (candLower.includes('interstate') || candLower.includes('igst'))) {
+        score += 4
+      }
+    } else if (isTaxRow) {
+      if (candLower.includes('purchase') && !candLower.includes('input')) score -= 6
+      if (candLower.includes('sales') && !candLower.includes('output')) score -= 6
+    }
+
+    // Penalize mismatched tax types (e.g. Output vs Input, CGST vs IGST)
+    if (targetTokens.includes('input') && candLower.includes('output')) score -= 6
+    if (targetTokens.includes('output') && candLower.includes('input')) score -= 6
+    if (targetTokens.includes('purchase') && candLower.includes('sales')) score -= 6
+    if (targetTokens.includes('sales') && candLower.includes('purchase')) score -= 6
+    if (targetTokens.includes('igst') && (candLower.includes('cgst') || candLower.includes('sgst'))) score -= 5
+    if (targetTokens.includes('cgst') && (candLower.includes('igst') || candLower.includes('sgst'))) score -= 5
+    if (targetTokens.includes('sgst') && (candLower.includes('igst') || candLower.includes('cgst'))) score -= 5
+
+    if (score > bestScore) {
+      bestScore = score
+      bestLedger = cand
+    }
+  }
+
+  return bestScore >= 3 ? bestLedger : ''
+}
+
 // Check if current partyLedgerName is a genuine Tally ledger
 const isValidTallyLedger = computed(() => {
   if (!form.value.partyLedgerName) return false
@@ -797,20 +913,29 @@ const suggestedMatch = computed(() => {
 })
 
 // Initialize form when voucher changes
-watch(() => props.voucher, (v) => {
+watch(() => props.voucher, async (v) => {
+  tallyDetailSource.value = null
+  isLoadingTallyDetails.value = false
   if (!v) return
   postFeedback.value = null
 
   // Date formatted for date input: YYYY-MM-DD
+  const now = new Date()
+  const todayDisplayDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   const rawDate = v.voucherDate || ''
-  if (rawDate.length === 8) {
-    const y = rawDate.slice(0, 4)
-    const m = rawDate.slice(4, 6)
-    const d = rawDate.slice(6, 8)
-    formDisplayDate.value = `${y}-${m}-${d}`
-  } else {
-    formDisplayDate.value = new Date().toISOString().slice(0, 10)
-  }
+  const busyDisplayDate = rawDate.length === 8
+    ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`
+    : todayDisplayDate
+
+  const isPostedVoucher = Boolean(
+    v.isPosted || v.isVerifiedInTally || v.isManualPosted || v.postStatus === 'manual' || v.postStatus === 'posted'
+  )
+  const isPurchase = v.voucherType === 'Purchase'
+
+  // For unposted Purchase vouchers: Tally Voucher Date defaults to today, Supplier Bill Date defaults to BUSY date.
+  // For posted vouchers (View/Repost) or Sales: keep BUSY voucherDate.
+  formDisplayDate.value = (isPurchase && !isPostedVoucher) ? todayDisplayDate : busyDisplayDate
+  formDisplayReferenceDate.value = busyDisplayDate
 
   // If already mapped and exists in Tally, use it. Otherwise, force selection from Tally ledgers!
   const isAlreadyMapped = Boolean(v.isMapped && v.mappedTallyParty)
@@ -844,17 +969,27 @@ watch(() => props.voucher, (v) => {
   }
 
   const isSalesVch = initialVchType === 'Sales' || !v.voucherType || v.voucherType.toLowerCase().includes('sales')
-  const initialNarration = isSalesVch ? 'Sales of goods.' : (v.narration || `${v.voucherType || 'Purchase'} Invoice - ${v.voucherNo}`)
+  const initialNarration = isPostedVoucher
+    ? (v.narration || (isSalesVch ? 'Sales of goods.' : 'Purchase of goods.'))
+    : (isSalesVch ? 'Sales of goods.' : 'Purchase of goods.')
+
+  const clonedEntries: FormattedTallyEntry[] = JSON.parse(JSON.stringify(v.defaultTallyEntries || []))
+  for (let i = 1; i < clonedEntries.length; i++) {
+    if (clonedEntries[i]?.ledgerName) {
+      clonedEntries[i].ledgerName = findBestMatchingTallyLedger(clonedEntries[i].ledgerName, clonedEntries[i].type)
+    }
+  }
 
   form.value = {
     voucherType: initialVchType,
     voucherNo: v.voucherNo,
-    reference: v.reference || (v.voucherType === 'Purchase' ? v.voucherNo : ''),
-    date: v.voucherDate,
+    reference: (isPostedVoucher && v.tallyReference) ? v.tallyReference : (v.reference || (v.voucherType === 'Purchase' ? v.voucherNo : '')),
+    referenceDate: formDisplayReferenceDate.value.replace(/-/g, ''),
+    date: formDisplayDate.value.replace(/-/g, ''),
     partyLedgerName: party,
     narration: initialNarration,
     saveMapping: !isAlreadyMapped,
-    ledgerEntries: JSON.parse(JSON.stringify(v.defaultTallyEntries || []))
+    ledgerEntries: clonedEntries
   }
 
   // Ensure first entry is party
@@ -866,6 +1001,64 @@ watch(() => props.voucher, (v) => {
     } else {
       form.value.ledgerEntries[0].isDeemedPositive = true
       form.value.ledgerEntries[0].amount = Math.abs(v.totalAmount)
+    }
+  }
+
+  // For already-posted vouchers, fetch the actual Tally (or posted queue) details on demand
+  if (isPostedVoucher) {
+    isLoadingTallyDetails.value = true
+    try {
+      const detail = await $fetch<any>('/api/tally/voucher-detail', {
+        query: {
+          voucherNo: v.voucherNo,
+          voucherType: v.voucherType,
+          reference: v.tallyReference || v.reference || ''
+        }
+      })
+      if (props.voucher?.id !== v.id) return
+      if (detail?.found) {
+        tallyDetailSource.value = detail.source || null
+        if (detail.voucherType && availableTypes.includes(detail.voucherType)) {
+          form.value.voucherType = detail.voucherType
+        }
+        if (detail.voucherNo) {
+          form.value.voucherNo = detail.voucherNo
+        }
+        if (detail.date && String(detail.date).length === 8) {
+          const d = String(detail.date)
+          formDisplayDate.value = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`
+          form.value.date = d
+        }
+        if (detail.reference) {
+          form.value.reference = detail.reference
+        }
+        if (detail.referenceDate && String(detail.referenceDate).length === 8) {
+          const rd = String(detail.referenceDate)
+          formDisplayReferenceDate.value = `${rd.slice(0, 4)}-${rd.slice(4, 6)}-${rd.slice(6, 8)}`
+          form.value.referenceDate = rd
+        }
+        if (detail.partyLedgerName) {
+          form.value.partyLedgerName = detail.partyLedgerName
+          partySearchQuery.value = detail.partyLedgerName
+        }
+        if (detail.narration !== undefined && detail.narration !== null) {
+          form.value.narration = detail.narration
+        }
+        if (Array.isArray(detail.ledgerEntries) && detail.ledgerEntries.length > 0) {
+          form.value.ledgerEntries = detail.ledgerEntries.map((e: any, idx: number) => ({
+            ledgerName: e.ledgerName || '',
+            amount: Math.abs(Number(e.amount || 0)),
+            isDeemedPositive: Boolean(e.isDeemedPositive),
+            type: idx === 0 ? (v.voucherType === 'Purchase' ? 'CREDITOR' : 'DEBTOR') : 'OTHER'
+          }))
+        }
+      }
+    } catch (_) {
+      // Non-fatal: keep existing fallback values
+    } finally {
+      if (props.voucher?.id === v.id) {
+        isLoadingTallyDetails.value = false
+      }
     }
   }
 }, { immediate: true })
@@ -893,6 +1086,11 @@ watch(filteredVoucherTypes, (types) => {
 watch(formDisplayDate, (val) => {
   if (!val) return
   form.value.date = val.replace(/-/g, '')
+})
+
+watch(formDisplayReferenceDate, (val) => {
+  if (!val) return
+  form.value.referenceDate = val.replace(/-/g, '')
 })
 
 // Filter parties for autocomplete across ALL existing Tally ledgers
@@ -961,7 +1159,7 @@ const appendNarrationTag = (tag: string) => {
 const resetNarration = () => {
   if (!props.voucher) return
   const isSalesVch = form.value.voucherType === 'Sales' || !props.voucher.voucherType || props.voucher.voucherType.toLowerCase().includes('sales')
-  form.value.narration = isSalesVch ? 'Sales of goods.' : (props.voucher.narration || `${props.voucher.voucherType || 'Purchase'} Invoice - ${props.voucher.voucherNo}`)
+  form.value.narration = isSalesVch ? 'Sales of goods.' : 'Purchase of goods.'
 }
 
 // Ledger Rows management
@@ -1032,6 +1230,7 @@ const postToTally = async () => {
       date: form.value.date,
       partyLedgerName: form.value.partyLedgerName,
       reference: form.value.reference,
+      referenceDate: form.value.referenceDate,
       narration: form.value.narration,
       ledgerEntries: form.value.ledgerEntries,
       busyPartyName: props.voucher.customerName,

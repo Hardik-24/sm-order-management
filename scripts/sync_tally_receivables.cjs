@@ -63,19 +63,34 @@ function parseDetailedVouchers(xml) {
     const typeMatch = block.match(/<VOUCHERTYPENAME[^>]*>([^<]+)<\/VOUCHERTYPENAME>/i);
     const numMatch = block.match(/<VOUCHERNUMBER[^>]*>([^<]+)<\/VOUCHERNUMBER>/i);
     const refMatch = block.match(/<REFERENCE[^>]*>([^<]+)<\/REFERENCE>/i);
+    const refDateMatch = block.match(/<REFERENCEDATE[^>]*>([^<]+)<\/REFERENCEDATE>/i);
+    const narrationMatch = block.match(/<NARRATION[^>]*>([\s\S]*?)<\/NARRATION>/i);
     const partyMatch = block.match(/<PARTYLEDGERNAME[^>]*>([^<]+)<\/PARTYLEDGERNAME>/i) || block.match(/<PARTYNAME[^>]*>([^<]+)<\/PARTYNAME>/i);
     const amtMatch = block.match(/<AMOUNT[^>]*>([^<]+)<\/AMOUNT>/i);
 
-    const vDate = dateMatch ? formatTallyDisplayDate(dateMatch[1].trim()) : '';
+    const rawDateStr = dateMatch ? dateMatch[1].trim() : '';
+    const vDate = rawDateStr ? formatTallyDisplayDate(rawDateStr) : '';
     const vType = typeMatch ? typeMatch[1].trim() : '';
     const vNum = numMatch ? numMatch[1].trim() : '';
     const vRef = refMatch ? refMatch[1].trim() : vNum;
+    const rawRefDateStr = refDateMatch ? refDateMatch[1].trim() : rawDateStr;
+    const vNarration = narrationMatch
+      ? narrationMatch[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim()
+      : '';
     const vParty = partyMatch ? partyMatch[1].replace(/&amp;/g, '&').trim() : '';
     const rawAmt = amtMatch ? Math.abs(parseFloat(amtMatch[1])) : 0;
 
-    // Extract other ledger entries to identify opposing accounts (e.g. Bank HDFC, Sales GST@18%)
+    // Skip cancelled or optional vouchers that do not affect accounting balances
+    if (/<ISCANCELLED[^>]*>\s*Yes\s*<\/ISCANCELLED>/i.test(block)) continue;
+    if (/<ISOPTIONAL[^>]*>\s*Yes\s*<\/ISOPTIONAL>/i.test(block)) continue;
+
+    // Extract ledger entries: prefer ALLLEDGERENTRIES.LIST; only fall back to LEDGERENTRIES.LIST if none found
+    // (Tally emits both when both are fetched on Invoice-mode vouchers like Sales/Purchase, which would double-count!)
     const entries = [];
-    const entryPattern = /<ALLLEDGERENTRIES\.LIST[^>]*>([\s\S]*?)<\/ALLLEDGERENTRIES\.LIST>/gi;
+    const hasAllEntries = /<ALLLEDGERENTRIES\.LIST[^>]*>/i.test(block);
+    const entryPattern = hasAllEntries
+      ? /<ALLLEDGERENTRIES\.LIST[^>]*>([\s\S]*?)<\/ALLLEDGERENTRIES\.LIST>/gi
+      : /<LEDGERENTRIES\.LIST[^>]*>([\s\S]*?)<\/LEDGERENTRIES\.LIST>/gi;
     let eMatch;
     while ((eMatch = entryPattern.exec(block)) !== null) {
       const eBlock = eMatch[1];
@@ -84,19 +99,22 @@ function parseDetailedVouchers(xml) {
       const lPosMatch = eBlock.match(/<ISDEEMEDPOSITIVE[^>]*>([^<]+)<\/ISDEEMEDPOSITIVE>/i);
       if (lNameMatch) {
         entries.push({
-          name: lNameMatch[1].replace(/&amp;/g, '&').trim(),
+          name: lNameMatch[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim(),
           amount: parseFloat(lAmtMatch ? lAmtMatch[1] : 0) || 0,
           isDeemedPositive: lPosMatch ? lPosMatch[1].trim().toLowerCase() === 'yes' : false
         });
       }
     }
 
-    if (vNum || vRef || vParty) {
+    if (vNum || vRef || vParty || entries.length > 0) {
       vouchers.push({
         date: vDate,
+        rawDate: rawDateStr,
         vchType: vType,
         vchNo: vNum || vRef,
         ref: vRef,
+        rawRefDate: rawRefDateStr,
+        narration: vNarration,
         party: vParty,
         amount: Math.round(rawAmt * 100) / 100,
         entries
@@ -652,104 +670,98 @@ async function syncTally() {
       console.log(`- Sales register vouchers query note: ${e.message}`);
     }
 
-    console.log('- Fetching detailed debtor transactions (Sales, Receipts, Journals)...');
-    try {
-      const detailedVchXml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>DetailedVchCol</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="DetailedVchCol"><TYPE>Voucher</TYPE><FILTER>IsFinancialVoucher</FILTER><FETCH>Date,VoucherTypeName,VoucherNumber,Reference,PartyLedgerName,Amount,AllLedgerEntries.List</FETCH></COLLECTION><SYSTEM TYPE="Formulae" NAME="IsFinancialVoucher">$$IsSales:$VoucherTypeName OR $$IsReceipt:$VoucherTypeName OR $$IsJournal:$VoucherTypeName OR $$IsCreditNote:$VoucherTypeName OR $$IsDebitNote:$VoucherTypeName</SYSTEM></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
-      const detailedRaw = await queryTallyXml(detailedVchXml);
-      const allVouchers = parseDetailedVouchers(detailedRaw);
-      console.log(`- Extracted ${allVouchers.length} total debtor financial vouchers from Tally`);
+function attachLedgerTransactions(partiesList, allVouchers, isCreditor = false) {
+  const partyMap = new Map();
+  partiesList.forEach(p => {
+    p.transactions = [];
+    if (p.party) {
+      partyMap.set(p.party.trim().toLowerCase(), p);
+    }
+  });
 
-      const partyMap = new Map();
-      debtorPayload.parties.forEach(p => {
-        p.transactions = [];
-        partyMap.set(p.party.toLowerCase(), p);
-      });
+  for (const v of allVouchers) {
+    const entries = Array.isArray(v.entries) ? v.entries : [];
+    const matchedInVoucher = new Set();
 
-      for (const v of allVouchers) {
-        const pKey = (v.party || '').toLowerCase();
-        let p = partyMap.get(pKey);
-        if (!p) {
-          p = {
-            party: v.party,
-            parent: 'Other Ledger (From Voucher Register)',
-            openingBalance: 0,
-            totalBilled: 0,
-            totalPaid: 0,
-            netPending: 0,
-            advance: 0,
-            collectionRate: 100,
-            totalReceivable: 0,
-            billsCount: 0,
-            maxOverdueDays: 0,
-            minOverdueDays: 0,
-            bills: [],
-            addressLines: [],
-            address: '',
-            phone: '',
-            pincode: '',
-            state: '',
-            gstin: '',
-            transactions: []
-          };
-          debtorPayload.parties.push(p);
-          partyMap.set(pKey, p);
-        }
+    if (entries.length > 0) {
+      for (const entry of entries) {
+        const eKey = (entry.name || '').trim().toLowerCase();
+        if (!eKey) continue;
+        const p = partyMap.get(eKey);
+        if (!p) continue;
 
-        let opposing = '';
-        if (v.entries && v.entries.length > 0) {
-          const other = v.entries.find(e => e.name.toLowerCase() !== pKey);
-          if (other) opposing = other.name;
-        }
+        const amt = Math.round(Math.abs(Number(entry.amount) || 0) * 100) / 100;
+        if (amt <= 0) continue;
 
-        let particulars = opposing || v.vchType;
-        let debit = null;
-        let credit = null;
-
-        const vTypeLower = (v.vchType || '').toLowerCase();
-        const pEntry = v.entries && v.entries.find(e => e.name.toLowerCase() === pKey);
-
-        if (vTypeLower.includes('sale')) {
-          particulars = `To ${opposing || 'Sales GST@18%'}`;
-          debit = v.amount;
-        } else if (vTypeLower.includes('receipt')) {
-          particulars = `By ${opposing || 'Bank / Cash'}`;
-          credit = v.amount;
-        } else if (vTypeLower.includes('credit note')) {
-          particulars = `By ${opposing || 'Sales Return'}`;
-          credit = v.amount;
-        } else if (vTypeLower.includes('debit note')) {
-          particulars = `To ${opposing || 'Debit Note'}`;
-          debit = v.amount;
-        } else if (vTypeLower.includes('payment')) {
-          particulars = `To ${opposing || 'Bank / Cash'}`;
-          debit = v.amount;
-        } else if (vTypeLower.includes('journal')) {
-          if (pEntry && (pEntry.isDeemedPositive || pEntry.amount < 0)) {
-            particulars = `To ${opposing || 'Journal'}`;
-            debit = Math.abs(pEntry.amount);
-          } else {
-            particulars = `By ${opposing || 'Journal'}`;
-            credit = pEntry ? Math.abs(pEntry.amount) : v.amount;
-          }
-        } else if (pEntry) {
-          if (pEntry.isDeemedPositive || pEntry.amount < 0) {
-            particulars = `To ${opposing || v.vchType}`;
-            debit = Math.abs(pEntry.amount);
-          } else {
-            particulars = `By ${opposing || v.vchType}`;
-            credit = Math.abs(pEntry.amount);
-          }
-        }
+        const isDebit = Boolean(entry.isDeemedPositive) || Number(entry.amount) < 0;
+        const other = entries.find(e => (e.name || '').trim().toLowerCase() !== eKey);
+        const opposing = other ? other.name : v.vchType;
+        const particulars = `${isDebit ? 'To' : 'By'} ${opposing || v.vchType}`;
 
         p.transactions.push({
           date: v.date,
           particulars,
           vchType: v.vchType,
           vchNo: v.vchNo,
-          debit,
-          credit
+          debit: isDebit ? amt : null,
+          credit: !isDebit ? amt : null
+        });
+        matchedInVoucher.add(eKey);
+      }
+    } else if (v.party) {
+      const pKey = v.party.trim().toLowerCase();
+      const p = partyMap.get(pKey);
+      if (p && !matchedInVoucher.has(pKey) && v.amount > 0) {
+        const vTypeLower = (v.vchType || '').toLowerCase();
+        let isDebit = !isCreditor;
+        if (vTypeLower.includes('receipt') || vTypeLower.includes('credit note') || vTypeLower.includes('purchase')) {
+          isDebit = false;
+        } else if (vTypeLower.includes('sale') || vTypeLower.includes('payment') || vTypeLower.includes('debit note')) {
+          isDebit = true;
+        }
+        p.transactions.push({
+          date: v.date,
+          particulars: `${isDebit ? 'To' : 'By'} ${v.vchType}`,
+          vchType: v.vchType,
+          vchNo: v.vchNo,
+          debit: isDebit ? v.amount : null,
+          credit: !isDebit ? v.amount : null
         });
       }
+    }
+  }
+
+  // Self-verification: compare (opening + debits - credits) against Tally netPending
+  let mismatchCount = 0;
+  for (const p of partiesList) {
+    let sumDr = 0;
+    let sumCr = 0;
+    for (const t of p.transactions) {
+      if (t.debit) sumDr += Number(t.debit);
+      if (t.credit) sumCr += Number(t.credit);
+    }
+    const open = Number(p.openingBalance) || 0;
+    const expectedNet = Number(p.netPending) || 0;
+    const computedNet = isCreditor
+      ? Math.round((open + sumCr - sumDr) * 100) / 100
+      : Math.round((open + sumDr - sumCr) * 100) / 100;
+    if (Math.abs(computedNet - expectedNet) > 2) {
+      mismatchCount++;
+      if (mismatchCount <= 5) {
+        console.log(`  [Ledger Check] ${p.party}: Ledger=${computedNet}, Tally=${expectedNet} (Diff=${Math.round(computedNet - expectedNet)})`);
+      }
+    }
+  }
+  console.log(`  - Ledger Reconciliation (${isCreditor ? 'Creditors' : 'Debtors'}): ${partiesList.length - mismatchCount}/${partiesList.length} exact match (${mismatchCount} differences)`);
+}
+
+    console.log('- Fetching detailed debtor transactions (All Accounting Vouchers)...');
+    try {
+      const detailedVchXml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>DetailedVchCol</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="DetailedVchCol"><TYPE>Voucher</TYPE><FILTER>IsAccountingVoucher</FILTER><FETCH>Date,VoucherTypeName,VoucherNumber,Reference,PartyLedgerName,Amount,IsCancelled,IsOptional,AllLedgerEntries.List</FETCH></COLLECTION><SYSTEM TYPE="Formulae" NAME="IsAccountingVoucher">NOT $IsCancelled AND NOT $IsOptional</SYSTEM></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+      const detailedRaw = await queryTallyXml(detailedVchXml);
+      const allVouchers = parseDetailedVouchers(detailedRaw);
+      console.log(`- Extracted ${allVouchers.length} total accounting vouchers from Tally`);
+      attachLedgerTransactions(debtorPayload.parties, allVouchers, false);
     } catch (e) {
       console.log(`- Detailed debtor vouchers note: ${e.message}`);
     }
@@ -814,101 +826,68 @@ async function syncTally() {
       console.log(`- Purchase register vouchers query note: ${e.message}`);
     }
 
-    console.log('- Fetching detailed creditor transactions (Purchases, Payments, Journals)...');
+    console.log('- Fetching detailed creditor transactions (All Accounting Vouchers)...');
     try {
-      const detailedCredVchXml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>DetailedCredVchCol</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="DetailedCredVchCol"><TYPE>Voucher</TYPE><FILTER>IsFinancialCredVoucher</FILTER><FETCH>Date,VoucherTypeName,VoucherNumber,Reference,PartyLedgerName,Amount,AllLedgerEntries.List</FETCH></COLLECTION><SYSTEM TYPE="Formulae" NAME="IsFinancialCredVoucher">$$IsPurchase:$VoucherTypeName OR $$IsPayment:$VoucherTypeName OR $$IsJournal:$VoucherTypeName OR $$IsCreditNote:$VoucherTypeName OR $$IsDebitNote:$VoucherTypeName</SYSTEM></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+      const detailedCredVchXml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>DetailedCredVchCol</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="DetailedCredVchCol"><TYPE>Voucher</TYPE><FILTER>IsAccountingCredVoucher</FILTER><FETCH>Date,VoucherTypeName,VoucherNumber,Reference,ReferenceDate,Narration,PartyLedgerName,Amount,IsCancelled,IsOptional,AllLedgerEntries.List</FETCH></COLLECTION><SYSTEM TYPE="Formulae" NAME="IsAccountingCredVoucher">NOT $IsCancelled AND NOT $IsOptional</SYSTEM></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
       const detailedCredRaw = await queryTallyXml(detailedCredVchXml);
       const allCredVouchers = parseDetailedVouchers(detailedCredRaw);
-      console.log(`- Extracted ${allCredVouchers.length} total creditor financial vouchers from Tally`);
+      console.log(`- Extracted ${allCredVouchers.length} total accounting vouchers from Tally`);
+      attachLedgerTransactions(creditorPayload.parties, allCredVouchers, true);
 
-      const credPartyMap = new Map();
-      creditorPayload.parties.forEach(p => {
-        p.transactions = [];
-        credPartyMap.set(p.party.toLowerCase(), p);
-      });
-
-      for (const v of allCredVouchers) {
-        const pKey = (v.party || '').toLowerCase();
-        let p = credPartyMap.get(pKey);
-        if (!p) {
-          p = {
-            party: v.party,
-            parent: 'Other Ledger (From Voucher Register)',
-            openingBalance: 0,
-            totalPurchases: 0,
-            totalPaid: 0,
-            netPending: 0,
-            advance: 0,
-            billsCount: 0,
-            maxOverdueDays: 0,
-            minOverdueDays: 0,
-            bills: [],
-            addressLines: [],
-            address: '',
-            phone: '',
-            pincode: '',
-            state: '',
-            gstin: '',
-            transactions: []
-          };
-          creditorPayload.parties.push(p);
-          credPartyMap.set(pKey, p);
-        }
-
-        let opposing = '';
-        if (v.entries && v.entries.length > 0) {
-          const other = v.entries.find(e => e.name.toLowerCase() !== pKey);
-          if (other) opposing = other.name;
-        }
-
-        let particulars = opposing || v.vchType;
-        let debit = null;
-        let credit = null;
-
-        const vTypeLower = (v.vchType || '').toLowerCase();
-        const pEntry = v.entries && v.entries.find(e => e.name.toLowerCase() === pKey);
-
-        if (vTypeLower.includes('purchase')) {
-          particulars = `By ${opposing || 'Purchase GST@18%'}`;
-          credit = v.amount;
-        } else if (vTypeLower.includes('payment')) {
-          particulars = `To ${opposing || 'Bank / Cash'}`;
-          debit = v.amount;
-        } else if (vTypeLower.includes('debit note')) {
-          particulars = `To ${opposing || 'Purchase Return'}`;
-          debit = v.amount;
-        } else if (vTypeLower.includes('credit note')) {
-          particulars = `By ${opposing || 'Credit Note'}`;
-          credit = v.amount;
-        } else if (vTypeLower.includes('receipt')) {
-          particulars = `By ${opposing || 'Bank / Cash'}`;
-          credit = v.amount;
-        } else if (vTypeLower.includes('journal')) {
-          if (pEntry && (pEntry.isDeemedPositive || pEntry.amount < 0)) {
-            particulars = `To ${opposing || 'Journal'}`;
-            debit = Math.abs(pEntry.amount);
-          } else {
-            particulars = `By ${opposing || 'Journal'}`;
-            credit = pEntry ? Math.abs(pEntry.amount) : v.amount;
-          }
-        } else if (pEntry) {
-          if (pEntry.isDeemedPositive || pEntry.amount < 0) {
-            particulars = `To ${opposing || v.vchType}`;
-            debit = Math.abs(pEntry.amount);
-          } else {
-            particulars = `By ${opposing || v.vchType}`;
-            credit = Math.abs(pEntry.amount);
-          }
-        }
-
-        p.transactions.push({
-          date: v.date,
-          particulars,
-          vchType: v.vchType,
-          vchNo: v.vchNo,
-          debit,
-          credit
+      // Sync Sales & Purchase voucher details into tally_vouchers for fast on-demand View/Repost
+      try {
+        const spVouchers = allCredVouchers.filter(v => {
+          const t = (v.vchType || '').toLowerCase();
+          return (t.includes('sales') || t.includes('purchase')) && v.vchNo;
         });
+        const dedupedMap = new Map();
+        for (const v of spVouchers) {
+          dedupedMap.set(`${v.vchNo}__${v.vchType}`, v);
+        }
+        const uniqueList = Array.from(dedupedMap.values());
+        for (let i = 0; i < uniqueList.length; i += 500) {
+          const batch = uniqueList.slice(i, i + 500).map(v => ({
+            id: `tv_${Buffer.from(`${v.vchNo}__${v.vchType}`).toString('base64url').slice(0, 40)}`,
+            voucher_no: v.vchNo,
+            voucher_type: v.vchType,
+            voucher_date: v.rawDate || null,
+            reference: v.ref || null,
+            reference_date: v.rawRefDate || v.rawDate || null,
+            party_ledger_name: v.party || null,
+            narration: v.narration || null,
+            total_amount: Number(v.amount || 0),
+            ledger_entries: v.entries || []
+          }));
+          await prisma.$executeRawUnsafe(
+            `INSERT INTO tally_vouchers (id, voucher_no, voucher_type, voucher_date, reference, reference_date, party_ledger_name, narration, total_amount, ledger_entries, updated_at)
+             SELECT id, voucher_no, voucher_type, voucher_date, reference, reference_date, party_ledger_name, narration, total_amount, ledger_entries, NOW()
+             FROM jsonb_to_recordset($1::jsonb) AS x(
+               id TEXT,
+               voucher_no TEXT,
+               voucher_type TEXT,
+               voucher_date TEXT,
+               reference TEXT,
+               reference_date TEXT,
+               party_ledger_name TEXT,
+               narration TEXT,
+               total_amount DOUBLE PRECISION,
+               ledger_entries JSONB
+             )
+             ON CONFLICT (voucher_no, voucher_type) DO UPDATE SET
+               voucher_date = EXCLUDED.voucher_date,
+               reference = EXCLUDED.reference,
+               reference_date = EXCLUDED.reference_date,
+               party_ledger_name = EXCLUDED.party_ledger_name,
+               narration = EXCLUDED.narration,
+               total_amount = EXCLUDED.total_amount,
+               ledger_entries = EXCLUDED.ledger_entries,
+               updated_at = NOW()`,
+            JSON.stringify(batch)
+          );
+        }
+        console.log(`- Synced ${uniqueList.length} Sales/Purchase voucher details to tally_vouchers`);
+      } catch (tvErr) {
+        console.log(`- tally_vouchers sync note: ${tvErr.message}`);
       }
     } catch (e) {
       console.log(`- Detailed creditor vouchers note: ${e.message}`);

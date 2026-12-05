@@ -46,9 +46,9 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // 2. Query party-wise latest billed prices from HistoricalPrice
+  // 2. Query party-wise latest billed prices from HistoricalPrice (strictly BUSY vouchers, excluding OMS)
   const historicalPrices = await prisma.historicalPrice.findMany({
-    where: { productId },
+    where: { productId, source: { not: 'OMS' } },
     take: limit,
     orderBy: { voucherDate: 'desc' },
     include: {

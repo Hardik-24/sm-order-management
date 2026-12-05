@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, computed, nextTick, onMounted, onUnmounted } from 'vue'
-import { X, MoreHorizontal, Lock, Edit, Package, PackageCheck, PackageX, Truck, Check, Box, Plus, Trash2, MapPin, AlertCircle, AlertTriangle, Ban, CheckCheck, CheckCircle2, Zap, User, IndianRupee, Clock, Building2, Phone, FileText, Calendar, Copy, ChevronRight, Car, GitFork, SlidersHorizontal, Loader2, Save, Link2, UserCheck, Calculator, LayoutList, ChevronUp, ChevronDown, Tag, PackageSearch, Layers, ArrowLeft, ArrowRight, TrendingUp } from 'lucide-vue-next'
+import { X, MoreHorizontal, Lock, Edit, Package, PackageCheck, PackageX, Truck, Check, Box, Plus, Trash2, MapPin, AlertCircle, AlertTriangle, Ban, CheckCheck, CheckCircle2, Zap, User, IndianRupee, Clock, Building2, Phone, FileText, Calendar, Copy, Share2, ChevronRight, Car, GitFork, SlidersHorizontal, Loader2, Save, Link2, UserCheck, Calculator, LayoutList, ChevronUp, ChevronDown, Tag, PackageSearch, Layers, ArrowLeft, ArrowRight, TrendingUp, Download } from 'lucide-vue-next'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
 import GenerateBillModal from '~/components/dashboard/GenerateBillModal.vue'
 import SetDeliveryPinModal from '~/components/dashboard/SetDeliveryPinModal.vue'
@@ -17,6 +17,7 @@ import { formatCurrency, formatPriceExact, formatDateTime, formatDate, formatTim
 import type { Order } from '~/types'
 import { useSnackbar } from '~/composables/useSnackbar'
 import { useRealtimeSync } from '~/composables/useRealtimeSync'
+import { generateOrderSlipImage } from '~/utils/orderSlipImage'
 
 const isPinModalOpen = ref(false)
 const isHandoverModalOpen = ref(false)
@@ -422,8 +423,30 @@ const isBillGenerated = computed(() => {
   return order.value?.billingStatus?.status === 'GENERATED' || Boolean(order.value?.billingStatus?.invoiceNumber)
 })
 
-const isItemOutOfStock = (item: any): boolean => {
+const isFreightChargeItem = (item: any): boolean => {
   if (!item) return false
+  const n = (item.product?.name || item.name || item.productName || '').toLowerCase()
+  const s = (item.product?.sku || item.sku || '').toLowerCase()
+  const c = (item.product?.category?.name || '').toLowerCase()
+  const h = (item.product?.hsnCode || item.hsnCode || '').trim()
+  return (
+    n.includes('freight') ||
+    n.includes('transport') ||
+    n.includes('cartage') ||
+    n.includes('shipping') ||
+    s.includes('freight') ||
+    s.includes('transport') ||
+    c.includes('freight') ||
+    c.includes('transport') ||
+    c === 'services' ||
+    c === 'service' ||
+    h === '996511' ||
+    h.startsWith('99')
+  )
+}
+
+const isItemOutOfStock = (item: any): boolean => {
+  if (!item || isFreightChargeItem(item)) return false
   const stock = item.product?.stock !== undefined && item.product?.stock !== null
     ? Number(item.product.stock)
     : (item.stock !== undefined && item.stock !== null ? Number(item.stock) : null)
@@ -511,15 +534,191 @@ const customerPhones = computed(() => {
   return list
 })
 
-const copiedOrderNumber = ref(false)
-const copyOrderNumber = () => {
-  if (!order.value?.orderNumber) return
-  if (typeof navigator !== 'undefined' && navigator.clipboard) {
-    navigator.clipboard.writeText(order.value.orderNumber)
-    copiedOrderNumber.value = true
-    setTimeout(() => {
-      copiedOrderNumber.value = false
-    }, 2000)
+const formatInrAmount = (val: number) => {
+  return Number(val || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })
+}
+
+const isSharingSlip = ref(false)
+const isShareSlipModalOpen = ref(false)
+const shareSlipDataUrl = ref('')
+const shareSlipBlob = ref<Blob | null>(null)
+
+const isMobileDeviceOrViewport = () => {
+  if (typeof window === 'undefined') return false
+  return window.innerWidth < 768 || window.matchMedia?.('(pointer: coarse)').matches
+}
+
+const shareOrderOnWhatsApp = async () => {
+  const o = order.value
+  if (!o || isSharingSlip.value) return
+
+  isSharingSlip.value = true
+  try {
+    const { blob, dataUrl } = await generateOrderSlipImage(o, formatDateTime)
+    shareSlipBlob.value = blob
+    shareSlipDataUrl.value = dataUrl
+
+    const fileName = `${o.orderNumber || 'order-slip'}.png`
+    const cleanPhone = String(o.customer?.phone || o.customer?.mobile || '').replace(/[^0-9]/g, '')
+    const custName = String(o.customer?.company || o.customer?.name || (o as any).customerName || '').trim()
+    const urgentPrefix = o.isUrgent && o.overallStatus !== 'CANCELLED' ? '⚡ *URGENT*\n' : ''
+    const caption = custName
+      ? `${urgentPrefix}*Order #${o.orderNumber}* — *${custName}*\nOrder Summary Slip`
+      : `${urgentPrefix}*Order #${o.orderNumber}*\nOrder Summary Slip`
+
+    // 1. Android Capacitor Native Share Bridge (same bridge used by QuotationModal — opens WhatsApp directly with image attached)
+    const isAndroidApp =
+      typeof window !== 'undefined' && (
+        (window as any).isSiliconOMSApp === true ||
+        !!(window as any).AndroidBridge ||
+        !!(window as any).Capacitor?.Plugins?.OMSBridge ||
+        navigator.userAgent.includes('SiliconOMSApp')
+      )
+
+    if (isAndroidApp) {
+      if ((window as any).Capacitor?.Plugins?.OMSBridge?.shareImage) {
+        await (window as any).Capacitor.Plugins.OMSBridge.shareImage({
+          base64Data: dataUrl,
+          fileName,
+          message: caption,
+          targetApp: 'whatsapp',
+          phoneNumber: '',
+        })
+        showSaved('Opening WhatsApp with order slip...')
+        return
+      }
+
+      if ((window as any).AndroidBridge?.shareImage) {
+        ;(window as any).AndroidBridge.shareImage(dataUrl, fileName, caption, 'whatsapp', '')
+        showSaved('Opening WhatsApp with order slip...')
+        return
+      }
+    }
+
+    const file = new File([blob], fileName, { type: 'image/png' })
+
+    // 2. Standard Web Browser (Web Share API for PNG image)
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [file] })
+    ) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: `Order #${o.orderNumber}`,
+        })
+        return
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return
+      }
+    }
+
+    // 3. Mobile fallback (e.g. DevTools mobile emulation or non-HTTPS): open simple share modal
+    if (isMobileDeviceOrViewport()) {
+      isShareSlipModalOpen.value = true
+      return
+    }
+
+    // 4. Desktop: copy PNG directly to clipboard for instant Ctrl+V paste in WhatsApp
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+        showSaved('Order slip image copied — paste in WhatsApp (Ctrl+V)!')
+        return
+      } catch {
+        // Fall through to simple share modal
+      }
+    }
+
+    // 5. Final fallback: open simple share modal
+    isShareSlipModalOpen.value = true
+  } catch (err: any) {
+    console.error('Failed to share order slip:', err)
+    showError('Could not generate order slip image')
+  } finally {
+    isSharingSlip.value = false
+  }
+}
+
+const downloadSlipImage = () => {
+  if (!shareSlipDataUrl.value || !order.value) return
+  const link = document.createElement('a')
+  link.download = `${order.value.orderNumber || 'order-slip'}.png`
+  link.href = shareSlipDataUrl.value
+  link.click()
+  showSaved(`Saved ${link.download}`)
+}
+
+const copySlipImageFromModal = async () => {
+  if (!shareSlipBlob.value) return
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': shareSlipBlob.value })])
+    showSaved('Order slip image copied!')
+  } catch {
+    showError('Copy not supported here — use Download Image')
+  }
+}
+
+const shareOrderAsText = () => {
+  const o = order.value
+  if (!o) return
+
+  const lines: string[] = []
+  lines.push(`*ORDER #${o.orderNumber}*`)
+
+  const rawDate = o.orderDate || o.createdAt
+  if (rawDate) {
+    lines.push(`📅 Date: ${formatDate(rawDate)}`)
+  }
+
+  const cust = o.customer
+  const custName = cust?.company || cust?.name || (o as any).customerName
+  const rawAddr = o.deliveryAddress || [cust?.address, cust?.city, cust?.state, cust?.pincode].filter(Boolean).join(', ')
+  const custAddr = rawAddr ? String(rawAddr).replace(/,\s*,+/g, ',').replace(/\s+/g, ' ').trim() : ''
+
+  if (custName || custAddr) {
+    lines.push('')
+    lines.push('*Customer Details:*')
+    if (custName) lines.push(`👤 ${custName}`)
+    if (custAddr) lines.push(`📍 ${custAddr}`)
+  }
+
+  const items = Array.isArray(o.items) ? o.items : []
+  if (items.length > 0) {
+    lines.push('')
+    lines.push(`*Order Items (${items.length}):*`)
+    items.forEach((item: any, idx: number) => {
+      const name = item.product?.name || item.productName || item.name || 'Unnamed Item'
+      const qty = Number(item.approvedQuantity ?? item.quantity ?? 0)
+      const unitPrice = Number(item.unitPrice ?? 0)
+      const lineTotal = Number(item.totalPrice ?? (qty * unitPrice))
+      const taxRate = Number(item.taxRate ?? 0)
+      const taxTag = item.isTaxInclusive === false
+        ? (taxRate > 0 ? ` (+${taxRate}% GST)` : ' (Excl. GST)')
+        : ' (Incl. GST)'
+      const lastRateTag = item.applyLastPrice ? ' • _Last Rate_' : ''
+
+      lines.push(`*${idx + 1}. ${name}*`)
+      lines.push(`• ${qty} × ₹${formatInrAmount(unitPrice)}${taxTag}${lastRateTag} = *₹${formatInrAmount(lineTotal)}*`)
+      if (idx < items.length - 1) lines.push('')
+    })
+  }
+
+  lines.push('')
+  lines.push(`*Total Amount (Incl. GST): ₹${formatInrAmount(Number(o.totalAmount || 0))}*`)
+
+  if (o.notes && String(o.notes).trim()) {
+    lines.push(`_Notes: ${String(o.notes).trim()}_`)
+  }
+
+  const text = encodeURIComponent(lines.join('\n'))
+  if (typeof window !== 'undefined') {
+    window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer')
   }
 }
 
@@ -1485,7 +1684,7 @@ const openEditModal = async () => {
       customersList.value = await $fetch('/api/customers') as any[]
     }
     if (!productsList.value.length) {
-      productsList.value = await $fetch('/api/products') as any[]
+      productsList.value = await $fetch('/api/products?lite=1') as any[]
     }
   } catch (err) {
     console.error("Failed to fetch dropdowns", err)
@@ -2151,12 +2350,11 @@ onUnmounted(() => {
                 {{ order.orderNumber }}
               </h2>
               <button 
-                @click="copyOrderNumber" 
-                class="p-1 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition cursor-pointer shrink-0" 
-                :title="copiedOrderNumber ? 'Copied to clipboard!' : 'Copy Order Number'"
+                @click="shareOrderOnWhatsApp" 
+                class="p-1 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded transition cursor-pointer shrink-0" 
+                title="Share Order on WhatsApp"
               >
-                <Check v-if="copiedOrderNumber" class="w-4 h-4 text-emerald-600" />
-                <Copy v-else class="w-4 h-4" />
+                <Share2 class="w-4 h-4" />
               </button>
             </div>
 
@@ -2292,12 +2490,11 @@ onUnmounted(() => {
               {{ order.orderNumber }}
             </h2>
             <button 
-              @click="copyOrderNumber" 
-              class="p-1 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition cursor-pointer shrink-0" 
-              :title="copiedOrderNumber ? 'Copied to clipboard!' : 'Copy Order Number'"
+              @click="shareOrderOnWhatsApp" 
+              class="p-1 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded transition cursor-pointer shrink-0" 
+              title="Share Order on WhatsApp"
             >
-              <Check v-if="copiedOrderNumber" class="w-3.5 h-3.5 text-emerald-600" />
-              <Copy v-else class="w-3.5 h-3.5" />
+              <Share2 class="w-3.5 h-3.5" />
             </button>
             <span 
               v-if="isConvertedFromQuotation" 
@@ -5846,4 +6043,68 @@ onUnmounted(() => {
       @confirm="confirmDiscardEdit"
       @cancel="cancelDiscardEdit"
     />
+
+    <!-- Simple Share Slip Fallback Modal (when native file share isn't supported) -->
+    <Teleport to="body">
+      <div
+        v-if="isShareSlipModalOpen"
+        class="fixed inset-0 z-[900] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/55 backdrop-blur-xs"
+        @click.self="isShareSlipModalOpen = false"
+      >
+        <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-gray-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
+          <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between bg-[#1b3b5f] text-white shrink-0">
+            <div class="flex items-center gap-2 min-w-0">
+              <Share2 class="w-4 h-4 text-emerald-300 shrink-0" />
+              <h3 class="text-sm font-bold truncate">Share Order • {{ order?.orderNumber }}</h3>
+            </div>
+            <button
+              type="button"
+              @click="isShareSlipModalOpen = false"
+              class="p-1 rounded-lg hover:bg-white/15 transition cursor-pointer"
+              title="Close"
+            >
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+
+          <div class="p-3.5 overflow-y-auto bg-[#faf8f5] flex-1">
+            <img
+              v-if="shareSlipDataUrl"
+              :src="shareSlipDataUrl"
+              :alt="`Order Slip ${order?.orderNumber || ''}`"
+              class="w-full h-auto rounded-xl shadow-sm border border-[#e5e2dc]"
+            />
+          </div>
+
+          <div class="px-4 py-3 border-t border-gray-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <button
+              type="button"
+              @click="shareOrderAsText"
+              class="flex-1 sm:flex-none px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5"
+            >
+              <Share2 class="w-3.5 h-3.5" />
+              <span>WhatsApp Text</span>
+            </button>
+
+            <button
+              type="button"
+              @click="copySlipImageFromModal"
+              class="hidden sm:flex px-3 py-2 text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition cursor-pointer items-center gap-1.5"
+            >
+              <Copy class="w-3.5 h-3.5" />
+              <span>Copy Image</span>
+            </button>
+
+            <button
+              type="button"
+              @click="downloadSlipImage"
+              class="flex-1 sm:flex-none px-3.5 py-2 text-xs font-bold text-white bg-[#1b3b5f] hover:bg-[#132c49] rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5"
+            >
+              <Download class="w-3.5 h-3.5" />
+              <span>Download Image</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 </template>

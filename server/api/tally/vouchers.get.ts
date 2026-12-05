@@ -14,6 +14,7 @@ export interface FormattedTallyEntry {
 export interface PreparedVoucherItem {
   id: string
   voucherNo: string
+  supplierInvoiceNo?: string
   voucherType: 'Sales' | 'Purchase'
   voucherDate: string // YYYYMMDD
   displayDate: string // DD-MM-YYYY
@@ -340,21 +341,84 @@ export default defineEventHandler(async (event) => {
         type: 'DEBTOR'
       })
 
-      // 2. Group items by tax rate or default to 18%
+      // 2. Group items by tax rate or default to 18% (with per-item sanity check against item.amount)
       const rateGroups = new Map<number, { taxable: number; cgst: number; sgst: number; igst: number }>()
       if (items.length > 0) {
         for (const item of items) {
           const rate = Number(item.taxRate) || (igstAmt > 0 ? 18 : (cgstAmt > 0 ? 18 : 18))
           const existing = rateGroups.get(rate) || { taxable: 0, cgst: 0, sgst: 0, igst: 0 }
-          existing.taxable += Number(item.taxableAmount || item.amount || 0)
-          existing.cgst += Number(item.cgstAmount || 0)
-          existing.sgst += Number(item.sgstAmount || 0)
-          existing.igst += Number(item.igstAmount || 0)
+
+          const itemAmt = Number(item.amount) || 0
+          let itemTaxable = Number(item.taxableAmount ?? item.amount ?? 0)
+          let itemCgst = Number(item.cgstAmount) || 0
+          let itemSgst = Number(item.sgstAmount) || 0
+          let itemIgst = Number(item.igstAmount) || 0
+
+          // Guard: if BUSY sync duplicated/corrupted an item's tax breakdown so (taxable + tax) != amount,
+          // re-derive the line's taxable & tax cleanly from item.amount and item.taxRate.
+          const itemLineTax = itemCgst + itemSgst + itemIgst
+          if (itemAmt > 0 && Math.abs((itemTaxable + itemLineTax) - itemAmt) > 1.0) {
+            const isInc = item.isTaxInclusive !== false
+            itemTaxable = isInc && rate > 0
+              ? Math.round((itemAmt / (1 + rate / 100)) * 100) / 100
+              : itemAmt
+            const rederivedTax = Math.round((itemAmt - itemTaxable) * 100) / 100
+            if (igstAmt > 0 || itemIgst > 0) {
+              itemIgst = rederivedTax
+              itemCgst = 0
+              itemSgst = 0
+            } else {
+              itemCgst = Math.round((rederivedTax / 2) * 100) / 100
+              itemSgst = Math.round((rederivedTax - itemCgst) * 100) / 100
+              itemIgst = 0
+            }
+          }
+
+          existing.taxable += itemTaxable
+          existing.cgst += itemCgst
+          existing.sgst += itemSgst
+          existing.igst += itemIgst
           rateGroups.set(rate, existing)
         }
       }
 
-      if (rateGroups.size > 0) {
+      if (rateGroups.size === 1 && taxableAmt > 0) {
+        // Single tax-rate invoice: use exact voucher header totals so Sales + GST + RoundOff === Grand Total
+        const singleRate = Array.from(rateGroups.keys())[0]!
+        const singleGroup = rateGroups.get(singleRate)!
+        const isInterstate = igstAmt > 0 || singleGroup.igst > 0
+        const salesLedger = isInterstate ? `Sales IGST@${singleRate}%` : `Sales GST@${singleRate}%`
+
+        defaultEntries.push({
+          ledgerName: salesLedger,
+          amount: Math.round(taxableAmt * 100) / 100,
+          isDeemedPositive: false,
+          type: 'SALES'
+        })
+
+        if (isInterstate) {
+          defaultEntries.push({
+            ledgerName: `Output IGST@${singleRate}%`,
+            amount: Math.round(igstAmt * 100) / 100,
+            isDeemedPositive: false,
+            type: 'TAX'
+          })
+        } else {
+          const halfRate = singleRate / 2
+          defaultEntries.push({
+            ledgerName: `Output CGST@${halfRate}%`,
+            amount: Math.round(cgstAmt * 100) / 100,
+            isDeemedPositive: false,
+            type: 'TAX'
+          })
+          defaultEntries.push({
+            ledgerName: `Output SGST@${halfRate}%`,
+            amount: Math.round(sgstAmt * 100) / 100,
+            isDeemedPositive: false,
+            type: 'TAX'
+          })
+        }
+      } else if (rateGroups.size > 0) {
         for (const [rate, g] of rateGroups.entries()) {
           const isInterstate = igstAmt > 0 || g.igst > 0
           const salesLedger = isInterstate ? `Sales IGST@${rate}%` : `Sales GST@${rate}%`
@@ -612,12 +676,13 @@ export default defineEventHandler(async (event) => {
       result.push({
         id: p.id || vchNo,
         voucherNo: vchNo,
+        supplierInvoiceNo: (p as any).supplierInvoiceNo || undefined,
         voucherType: 'Purchase',
         voucherDate: tallyDate,
         displayDate,
         series: p.series || 'Main',
         customerName: supplier,
-        reference: vchNo,
+        reference: (p as any).supplierInvoiceNo || vchNo,
         tallyReference: matchedTallyRef || undefined,
         totalAmount: totalAmt,
         taxableAmount: taxableAmt,

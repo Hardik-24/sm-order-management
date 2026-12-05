@@ -14,7 +14,7 @@ function calculateOverallStatus(billing: string, packing: string, delivery: stri
 
 export default defineEventHandler(async (event) => {
   const user = await getUserFromEvent(event)
-  await requireRole(event, ['ADMIN', 'PACKING'])
+  await requireRole(event, ['ADMIN', 'SUPERVISOR', 'PACKING'])
   
   const id = event.context.params?.id
   if (!id) throw createError({ statusCode: 400, message: 'Missing order ID' })

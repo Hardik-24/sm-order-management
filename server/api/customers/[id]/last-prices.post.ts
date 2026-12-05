@@ -19,7 +19,8 @@ export default defineEventHandler(async (event) => {
   const historicalPrices = await prisma.historicalPrice.findMany({
     where: {
       customerId,
-      productId: { in: productIds }
+      productId: { in: productIds },
+      source: { not: 'OMS' }
     },
     include: {
       product: {

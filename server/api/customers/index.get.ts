@@ -1,6 +1,6 @@
 import { requireAuth } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
-import { loadCustomerPins, syncPinsFromDatabase } from '~~/server/utils/customerPins'
+import { loadCustomerPins } from '~~/server/utils/customerPins'
 import { buildMultiTokenPrismaOr, rankServerItems } from '~~/server/utils/search'
 
 export default defineEventHandler(async (event) => {
@@ -27,6 +27,41 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  const isLite = query.lite === '1' || query.lite === 'true'
+
+  if (isLite) {
+    const liteCustomers = await prisma.customer.findMany({
+      where,
+      select: {
+        id: true,
+        name: true,
+        company: true,
+        alias: true,
+        customerCode: true,
+        email: true,
+        phone: true,
+        city: true,
+        gstNumber: true,
+        paymentTerms: true,
+        privilegeTier: true,
+        isPriorityClient: true,
+        isBusySynced: true,
+      },
+      orderBy: { name: 'asc' }
+    })
+
+    if (search) {
+      return rankServerItems(liteCustomers, search, {
+        primary: c => c.company || c.name,
+        secondary: c => c.customerCode || c.alias,
+        meta: c => c.city || c.email,
+        code: c => c.phone || c.gstNumber
+      })
+    }
+
+    return liteCustomers
+  }
+
   const customers = await prisma.customer.findMany({
     where,
     include: {
@@ -43,8 +78,7 @@ export default defineEventHandler(async (event) => {
     orderBy: { name: 'asc' }
   })
 
-  // Sync memory cache from Supabase for legacy customer pins
-  await syncPinsFromDatabase()
+  // Load legacy file/memory pins (latitude, longitude, landmark are already fetched above)
   const pins = loadCustomerPins()
 
   const mapped = customers.map(c => {

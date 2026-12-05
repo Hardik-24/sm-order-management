@@ -5,7 +5,7 @@ import { broadcastRealtimeEvent } from '~~/server/utils/realtimeBroadcast'
 
 export default defineEventHandler(async (event) => {
   const user = await getUserFromEvent(event)
-  await requireRole(event, ['ADMIN', 'DELIVERY', 'SALES'])
+  await requireRole(event, ['ADMIN', 'SUPERVISOR', 'DELIVERY', 'SALES'])
 
   const tripId = event.context.params?.id
   const stopId = event.context.params?.stopId

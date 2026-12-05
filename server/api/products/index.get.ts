@@ -37,19 +37,60 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  const isLite = query.lite === '1' || query.lite === 'true'
+
   const products = await prisma.product.findMany({
     where,
-    include: {
-      category: {
-        include: {
-          parent: {
-            include: {
-              parent: true
+    ...(isLite
+      ? {
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            unit: true,
+            price: true,
+            taxRate: true,
+            stock: true,
+            hsnCode: true,
+            isActive: true,
+            isBusySynced: true,
+            categoryId: true,
+            category: {
+              select: {
+                id: true,
+                name: true,
+                parent: {
+                  select: {
+                    id: true,
+                    name: true,
+                    parent: {
+                      select: { id: true, name: true }
+                    }
+                  }
+                }
+              }
             }
           }
         }
-      }
-    },
+      : {
+          include: {
+            category: {
+              select: {
+                id: true,
+                name: true,
+                parent: {
+                  select: {
+                    id: true,
+                    name: true,
+                    parent: {
+                      select: { id: true, name: true }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }),
     orderBy: { name: 'asc' }
   })
 
