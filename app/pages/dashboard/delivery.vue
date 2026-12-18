@@ -451,12 +451,12 @@ onMounted(() => {
     } catch (e) {}
   }
 
-  // 2. Gentle silent background poll fallback (every 30 seconds, only when tab is visible)
+  // 2. Gentle silent background poll fallback (every 2 minutes, only when tab is visible; Realtime updates instantly)
   silentSyncTimer = setInterval(() => {
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
       triggerSilentSync()
     }
-  }, 30000)
+  }, 120000)
 })
 
 onUnmounted(() => {

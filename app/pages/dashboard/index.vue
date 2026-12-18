@@ -168,6 +168,7 @@ const queryObj = computed(() => {
   const q: any = { 
     page: page.value, 
     limit: limit.value,
+    lite: '1',
     salesPersonId: tableSalesPersonId.value || effectiveSalesPersonId.value || 'all',
     scope: isSales.value ? salesScope.value : (adminSelectedSalesPerson.value === 'all' ? 'all' : 'single')
   }

@@ -168,6 +168,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const where: any = andConditions.length > 0 ? { AND: andConditions } : {}
+  const isLite = query.lite === '1' || query.lite === 'true'
 
   const [orders, total] = await Promise.all([
     prisma.order.findMany({
@@ -176,7 +177,7 @@ export default defineEventHandler(async (event) => {
       take,
       orderBy: { [sortBy]: sortOrder },
       include: {
-        customer: { select: { id: true, name: true, company: true, alias: true, phone: true, alternatePhone: true, address: true, city: true, latitude: true, longitude: true, landmark: true, privilegeTier: true, isPriorityClient: true, isBusySynced: true, addresses: true } },
+        customer: { select: { id: true, name: true, company: true, alias: true, phone: true, alternatePhone: true, address: true, city: true, latitude: true, longitude: true, landmark: true, privilegeTier: true, isPriorityClient: true, isBusySynced: true } },
         salesPerson: { select: { id: true, name: true } },
         approvedBy: { select: { name: true } },
         billingStatus: { select: { status: true, invoiceNumber: true, invoiceDate: true, invoicePdfUrl: true } },
@@ -206,11 +207,18 @@ export default defineEventHandler(async (event) => {
           },
           orderBy: { batchNumber: 'asc' }
         },
-        items: {
-          include: {
-            product: { select: { name: true, sku: true, unit: true, price: true, isBusySynced: true } }
-          }
-        },
+        items: isLite
+          ? {
+              select: {
+                quantity: true,
+                approvedQuantity: true
+              }
+            }
+          : {
+              include: {
+                product: { select: { name: true, sku: true, unit: true, price: true, isBusySynced: true } }
+              }
+            },
         _count: { select: { items: true } }
       }
     }),
