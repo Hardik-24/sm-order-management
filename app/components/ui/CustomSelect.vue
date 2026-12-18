@@ -77,8 +77,8 @@
         <!-- Scrollable Option List -->
         <ul ref="listRef" class="overflow-y-auto p-1 flex-1 min-h-0 divide-y divide-gray-50" @scroll="onScroll">
           <li 
-            v-for="(option, index) in filteredOptions" 
-            :key="index"
+            v-for="(option, index) in visibleOptions" 
+            :key="option.value ?? index"
             @click="selectOption(option.value)"
             class="px-3 py-2 text-sm rounded-lg cursor-pointer flex flex-col justify-center transition-colors"
             :class="{
@@ -205,9 +205,16 @@ const displayLabel = computed(() => {
   return selected ? selected.label : (props.placeholder || 'Select...')
 })
 
+const RENDER_BATCH = 60
+const renderedCount = ref(RENDER_BATCH)
+
 const filteredOptions = computed(() => {
   if (!props.searchable || !searchQuery.value) return props.options
   return rankSelectOptions(props.options, searchQuery.value)
+})
+
+const visibleOptions = computed(() => {
+  return filteredOptions.value.slice(0, renderedCount.value)
 })
 
 const hoveredOption = ref<SelectOption | null>(null)
@@ -248,6 +255,12 @@ const onMouseLeave = () => {
 }
 
 const onScroll = () => {
+  if (listRef.value && renderedCount.value < filteredOptions.value.length) {
+    const el = listRef.value
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
+      renderedCount.value += RENDER_BATCH
+    }
+  }
   if (isKeyboardScroll.value) {
     updateTooltipPosition()
   } else {
@@ -349,6 +362,7 @@ const toggleOpen = () => {
     hoveredOption.value = null
     focusedIndex.value = props.options.findIndex(o => o.value === props.modelValue)
     if (focusedIndex.value === -1) focusedIndex.value = 0
+    renderedCount.value = Math.max(RENDER_BATCH, focusedIndex.value + 20)
 
     // Synchronously calculate exact coordinates BEFORE showing dropdown (zero lag/jump)
     updatePosition(true)
@@ -356,9 +370,9 @@ const toggleOpen = () => {
 
     nextTick(() => {
       if (props.searchable && searchInput.value) {
-        searchInput.value.focus()
+        searchInput.value.focus({ preventScroll: true })
       } else if (hiddenFocus.value) {
-        hiddenFocus.value.focus()
+        hiddenFocus.value.focus({ preventScroll: true })
       }
       scrollToFocused()
     })
@@ -403,6 +417,9 @@ watch(isOpen, (newVal) => {
 const handleKeydown = (direction: 'up' | 'down') => {
   if (direction === 'down') {
     focusedIndex.value = Math.min(filteredOptions.value.length - 1, focusedIndex.value + 1)
+    if (focusedIndex.value >= renderedCount.value) {
+      renderedCount.value = focusedIndex.value + RENDER_BATCH
+    }
   } else {
     focusedIndex.value = Math.max(0, focusedIndex.value - 1)
   }
@@ -436,6 +453,7 @@ const selectOption = (val: any) => {
 
 watch(searchQuery, () => {
   focusedIndex.value = 0
+  renderedCount.value = RENDER_BATCH
 })
 
 const handleGlobalKeydown = (e: KeyboardEvent) => {

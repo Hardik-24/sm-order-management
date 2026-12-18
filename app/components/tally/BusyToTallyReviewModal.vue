@@ -840,15 +840,23 @@ const findBestMatchingTallyLedger = (targetName: string, entryType?: string): st
   const exact = list.find(l => l.trim().toLowerCase() === cleanTarget)
   if (exact) return exact
 
+  const noSpaceTarget = cleanTarget.replace(/\s+/g, '')
+  const exactNoSpace = list.find(l => l.replace(/\s+/g, '').toLowerCase() === noSpaceTarget)
+  if (exactNoSpace) return exactNoSpace
+
+  const targetRateMatch = cleanTarget.match(/(\d+(?:\.\d+)?)\s*%/)
+  const targetRate = targetRateMatch ? targetRateMatch[1] : null
+
   const tokenize = (s: string) =>
     s.toLowerCase().replace(/[^a-z0-9%]+/g, ' ').trim().split(/\s+/).filter(Boolean)
 
   const targetTokens = tokenize(targetName)
   if (targetTokens.length === 0) return ''
 
-  const keyTokens = new Set(['igst', 'cgst', 'sgst', 'input', 'output', 'purchase', 'sales', 'round', 'rounding', '5%', '12%', '18%', '28%', '9%', '6%', '2.5%', '14%'])
+  const keyTokens = new Set(['igst', 'cgst', 'sgst', 'input', 'output', 'purchase', 'sales', 'interstate', 'local', 'round', 'rounding', '5%', '12%', '18%', '28%', '9%', '6%', '2.5%', '14%'])
   const isAccountRow = entryType === 'PURCHASE' || entryType === 'SALES'
   const isTaxRow = entryType === 'TAX'
+  const wantsInterstate = cleanTarget.includes('igst') || cleanTarget.includes('interstate')
 
   let bestLedger = ''
   let bestScore = 0
@@ -866,13 +874,19 @@ const findBestMatchingTallyLedger = (targetName: string, entryType?: string): st
       }
     }
 
-    // Handle concatenated names like InterstatePurchaseGST@18%
+    // Handle concatenated names like InterstatePurchaseGST@18% and separate Interstate vs Local Purchase/Sales cleanly
     if (isAccountRow) {
       if (candLower.includes('input') || candLower.includes('output')) score -= 10
       if (entryType === 'PURCHASE' && candLower.includes('purchase')) score += 5
       if (entryType === 'SALES' && candLower.includes('sales')) score += 5
-      if ((cleanTarget.includes('igst') || cleanTarget.includes('interstate')) && (candLower.includes('interstate') || candLower.includes('igst'))) {
-        score += 4
+      const candIsInterstate = candLower.includes('interstate') || candLower.includes('igst')
+      if (wantsInterstate) {
+        score += candIsInterstate ? 8 : -6
+      } else {
+        if (candIsInterstate) score -= 10
+        else if (candLower.trim() === 'purchase' || candLower.trim() === 'sales' || candLower.includes('local') || candLower.includes('gst')) {
+          score += 3
+        }
       }
     } else if (isTaxRow) {
       if (candLower.includes('purchase') && !candLower.includes('input')) score -= 6
@@ -887,6 +901,14 @@ const findBestMatchingTallyLedger = (targetName: string, entryType?: string): st
     if (targetTokens.includes('igst') && (candLower.includes('cgst') || candLower.includes('sgst'))) score -= 5
     if (targetTokens.includes('cgst') && (candLower.includes('igst') || candLower.includes('sgst'))) score -= 5
     if (targetTokens.includes('sgst') && (candLower.includes('igst') || candLower.includes('cgst'))) score -= 5
+
+    // Strictly enforce GST % rate matching so 12% never beats 18%
+    if (targetRate) {
+      const candRateMatch = candLower.match(/(\d+(?:\.\d+)?)\s*%/)
+      if (candRateMatch) {
+        score += candRateMatch[1] === targetRate ? 10 : -25
+      }
+    }
 
     if (score > bestScore) {
       bestScore = score
@@ -932,9 +954,8 @@ watch(() => props.voucher, async (v) => {
   )
   const isPurchase = v.voucherType === 'Purchase'
 
-  // For unposted Purchase vouchers: Tally Voucher Date defaults to today, Supplier Bill Date defaults to BUSY date.
-  // For posted vouchers (View/Repost) or Sales: keep BUSY voucherDate.
-  formDisplayDate.value = (isPurchase && !isPostedVoucher) ? todayDisplayDate : busyDisplayDate
+  // Default Tally Voucher Date and Supplier Bill Date to BUSY's voucherDate for both Sales & Purchase
+  formDisplayDate.value = busyDisplayDate
   formDisplayReferenceDate.value = busyDisplayDate
 
   // If already mapped and exists in Tally, use it. Otherwise, force selection from Tally ledgers!

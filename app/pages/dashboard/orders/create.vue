@@ -84,10 +84,13 @@ const toggleCustomCustomer = () => {
 
 const form = ref({
   customerId: '',
+  salesPersonId: '',
   deliveryAddressId: '',
   deliveryAddress: '',
   vehicleMode: 'OUR_FLEET',
   paymentTerms: '',
+  poNumber: '',
+  requiredDeliveryDate: '',
   notes: '',
   isUrgent: false,
   items: [] as Array<{ 
@@ -105,8 +108,51 @@ const form = ref({
   }>
 })
 
-const { data: customers } = await useFetch('/api/customers')
-const { data: products } = await useFetch('/api/products?includeNonTrade=true')
+const canCreateOnBehalf = computed(() => ['ADMIN', 'SUPERVISOR'].includes(user.value?.role || ''))
+
+const { data: customers, pending: pendingCustomers } = useFetch('/api/customers', { lazy: true })
+const { data: products, pending: pendingProducts } = useFetch('/api/products?includeNonTrade=true', { lazy: true })
+const { data: usersList, execute: fetchUsersList } = useFetch<any[]>('/api/users', {
+  immediate: false
+})
+
+watch(
+  () => user.value,
+  (u) => {
+    if (u?.id && !form.value.salesPersonId) {
+      form.value.salesPersonId = u.id
+    }
+    if (u && ['ADMIN', 'SUPERVISOR'].includes(u.role) && !usersList.value) {
+      fetchUsersList()
+    }
+  },
+  { immediate: true }
+)
+
+const salesPersonOptions = computed(() => {
+  const list = (usersList.value || []).filter(
+    (u: any) => u.isActive !== false && ['SALES', 'SUPERVISOR', 'ADMIN'].includes(u.role)
+  )
+  // Put SALES first, then SUPERVISOR/ADMIN alphabetically
+  const sorted = [...list].sort((a: any, b: any) => {
+    if (a.role === 'SALES' && b.role !== 'SALES') return -1
+    if (a.role !== 'SALES' && b.role === 'SALES') return 1
+    return (a.name || '').localeCompare(b.name || '')
+  })
+  const opts = sorted.map((u: any) => ({
+    label: u.name,
+    value: u.id,
+    subtitle: u.role === 'SALES' ? 'Salesperson' : u.role
+  }))
+  if (user.value?.id && !opts.some(o => o.value === user.value!.id)) {
+    opts.unshift({
+      label: user.value.name,
+      value: user.value.id,
+      subtitle: user.value.role
+    })
+  }
+  return opts
+})
 
 const selectedCustomer = computed(() => {
   return (customers.value as any[] || []).find(c => c.id === form.value.customerId)
@@ -201,17 +247,25 @@ const isFirstOrderForCustomer = computed(() => {
   return count === 0
 })
 
+const normalizePaymentTerms = (val?: string | null): string => {
+  const raw = String(val || '').trim()
+  if (!raw) return ''
+  if (/^net\s+30(\s+days)?$/i.test(raw)) return '30 Days'
+  return raw.replace(/^net\s+/i, '')
+}
+
 const onCustomerChange = () => {
   const c = selectedCustomer.value
   if (c) {
+    const normalizedTerms = normalizePaymentTerms(c.paymentTerms)
     const isFirst = (c.orderCount ?? c._count?.orders ?? 0) === 0
     if (isFirst) {
       // First order for this customer:
       // If customer has a specific custom term set, use it; otherwise leave blank so salesperson selects the party's terms
-      form.value.paymentTerms = c.paymentTerms && c.paymentTerms !== '30 Days' ? c.paymentTerms : ''
+      form.value.paymentTerms = normalizedTerms && normalizedTerms !== '30 Days' ? normalizedTerms : ''
     } else {
       // Subsequent order: load established master payment terms
-      form.value.paymentTerms = c.paymentTerms || '30 Days'
+      form.value.paymentTerms = normalizedTerms || '30 Days'
     }
     
     // Auto-select default address if available
@@ -758,7 +812,10 @@ const totalAmount = computed(() => {
   return orderSummary.value.grandTotal
 })
 
+const isSubmitting = ref(false)
+
 const submitOrder = async () => {
+  if (isSubmitting.value) return
   if (isCustomCustomer.value) {
     if (!customCustomer.value.name.trim()) {
       alert('Please enter a custom customer / party name')
@@ -803,6 +860,7 @@ const submitOrder = async () => {
     }
   }
 
+  isSubmitting.value = true
   showSaving()
   try {
     const payload = {
@@ -822,6 +880,7 @@ const submitOrder = async () => {
     router.push('/dashboard/orders')
   } catch (err: any) {
     console.error(err)
+    isSubmitting.value = false
     showSaved(err.data?.message || 'Failed to create order')
   }
 }
@@ -1162,7 +1221,7 @@ onUnmounted(() => {
                 @update:modelValue="val => { form.customerId = val; onCustomerChange() }"
                 @select="onCustomerChange"
                 :options="customerOptions"
-                placeholder="Search customers by name, company, city, phone..."
+                :placeholder="pendingCustomers && !customerOptions.length ? 'Loading customers...' : 'Search customers by name, company, city, phone...'"
                 class="w-full"
               />
 
@@ -1316,10 +1375,20 @@ onUnmounted(() => {
             </div>
           </div>
           
-          <!-- Placed By (Hidden on mobile to save vertical space) -->
-          <div class="hidden md:block">
-            <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Order Created By</label>
-            <input :value="user?.name || 'Unknown'" disabled class="w-full text-sm border border-gray-200 bg-gray-50 rounded-lg p-2.5 text-gray-500 cursor-not-allowed" />
+          <!-- Placed By (Searchable dropdown for Admin/Supervisor; locked on desktop for other roles) -->
+          <div :class="canCreateOnBehalf ? 'block' : 'hidden md:block'">
+            <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
+              Order Created By
+              <span v-if="canCreateOnBehalf && form.salesPersonId && form.salesPersonId !== user?.id" class="ml-1 text-[10px] font-semibold text-[#1b3b5f] normal-case">(On Behalf)</span>
+            </label>
+            <SearchCombobox
+              v-if="canCreateOnBehalf"
+              :modelValue="form.salesPersonId || user?.id || ''"
+              @update:modelValue="val => form.salesPersonId = val || user?.id || ''"
+              :options="salesPersonOptions"
+              placeholder="Search salesperson..."
+            />
+            <input v-else :value="user?.name || 'Unknown'" disabled class="w-full text-sm border border-gray-200 bg-gray-50 rounded-lg p-2.5 text-gray-500 cursor-not-allowed" />
           </div>
           
           <!-- Payment Terms -->
@@ -1346,6 +1415,31 @@ onUnmounted(() => {
             <p v-else-if="selectedCustomer && form.paymentTerms && form.paymentTerms !== selectedCustomer.paymentTerms" class="text-[11px] text-sky-700 mt-1.5 flex items-center gap-1 font-medium">
               ℹ Tweak for this order only — customer profile default remains "{{ selectedCustomer.paymentTerms }}".
             </p>
+          </div>
+
+          <!-- Optional PO # -->
+          <div>
+            <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">
+              Purchase Order (PO #) <span class="text-[10px] font-normal normal-case text-gray-400">(Optional)</span>
+            </label>
+            <input
+              v-model="form.poNumber"
+              type="text"
+              placeholder="e.g. PO/STK/26-27/2888"
+              class="w-full px-3.5 py-2.5 text-sm bg-white border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b3b5f]/20 focus:border-[#1b3b5f]"
+            />
+          </div>
+
+          <!-- Optional Required Delivery Date -->
+          <div>
+            <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">
+              Required Delivery Date <span class="text-[10px] font-normal normal-case text-gray-400">(Optional)</span>
+            </label>
+            <input
+              v-model="form.requiredDeliveryDate"
+              type="date"
+              class="w-full px-3.5 py-2.5 text-sm bg-white border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1b3b5f]/20 focus:border-[#1b3b5f] cursor-pointer"
+            />
           </div>
 
           <!-- Transport / Vehicle Selection Mode -->
@@ -1832,7 +1926,7 @@ onUnmounted(() => {
                     :modelValue="item.productId"
                     @update:modelValue="val => { item.productId = val; onProductChange(idx) }"
                     :options="item.isService ? serviceProductOptions : productOptions"
-                    :placeholder="item.isService ? 'Search service (Freight, Pressing...)...' : 'Search product by SKU, name, brand...'"
+                    :placeholder="pendingProducts && !productOptions.length ? 'Loading products...' : (item.isService ? 'Search service (Freight, Pressing...)...' : 'Search product by SKU, name, brand...')"
                     class="w-full"
                   />
 
@@ -2064,8 +2158,9 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <div v-if="!form.items.length" class="text-sm text-gray-500 text-center py-6 bg-gray-50 rounded-xl border border-dashed border-gray-300">
-              No products added yet. Click "+ Add Product" or "+ Custom Item" above to add items to this order.
+            <div v-if="!form.items.length" class="flex flex-col items-center justify-center text-center py-6 bg-gray-50 rounded-xl border border-dashed border-gray-300 gap-2">
+              <PackageSearch class="w-6 h-6 text-gray-400" />
+              <span class="text-xs font-semibold text-gray-500">No products added yet</span>
             </div>
           </div>
 
@@ -2145,8 +2240,8 @@ onUnmounted(() => {
         >
           Cancel
         </button>
-        <button type="submit" :disabled="!form.items.length" class="px-6 py-2.5 bg-[#1b3b5f] text-white text-sm font-bold rounded-lg hover:bg-[#1b3b5f]/90 disabled:opacity-50 transition-colors shadow-sm cursor-pointer text-center">
-          Submit Order
+        <button type="submit" :disabled="isSubmitting || !form.items.length" class="px-6 py-2.5 bg-[#1b3b5f] text-white text-sm font-bold rounded-lg hover:bg-[#1b3b5f]/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm cursor-pointer text-center">
+          {{ isSubmitting ? 'Submitting...' : 'Submit Order' }}
         </button>
       </div>
 
@@ -2171,9 +2266,10 @@ onUnmounted(() => {
       <button 
         type="button" 
         @click="submitOrder" 
-        class="px-5 py-2.5 bg-[#1b3b5f] hover:bg-[#132c49] text-white text-xs font-black rounded-xl shadow-md flex items-center gap-1.5 transition-all active:scale-95 shrink-0 cursor-pointer"
+        :disabled="isSubmitting"
+        class="px-5 py-2.5 bg-[#1b3b5f] hover:bg-[#132c49] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-black rounded-xl shadow-md flex items-center gap-1.5 transition-all active:scale-95 shrink-0 cursor-pointer"
       >
-        <span>Submit Order</span>
+        <span>{{ isSubmitting ? 'Submitting...' : 'Submit Order' }}</span>
         <ChevronRight class="w-3.5 h-3.5" />
       </button>
     </div>
@@ -2281,7 +2377,7 @@ onUnmounted(() => {
                 @update:modelValue="val => { currentItem.productId = val; onModalProductChange() }"
                 @select="onModalProductChange"
                 :options="currentItem.isService ? serviceProductOptions : productOptions"
-                :placeholder="currentItem.isService ? 'Search service (Freight, Pressing...)...' : 'Search product by SKU, name, brand...'"
+                :placeholder="pendingProducts && !productOptions.length ? 'Loading products...' : (currentItem.isService ? 'Search service (Freight, Pressing...)...' : 'Search product by SKU, name, brand...')"
                 class="w-full"
               />
 

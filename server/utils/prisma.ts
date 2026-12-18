@@ -20,11 +20,17 @@ export function getPrisma(): PrismaClient {
 
 export function resetPrisma(): PrismaClient {
   if (global.__prisma) {
-    try { global.__prisma.$disconnect() } catch {}
+    try { global.__prisma.$disconnect().catch(() => {}) } catch {}
   }
-  global.__prisma = new PrismaClient()
-  prisma = global.__prisma
-  return global.__prisma
+  if (prisma && prisma !== global.__prisma) {
+    try { prisma.$disconnect().catch(() => {}) } catch {}
+  }
+  const next = new PrismaClient()
+  if (process.env.NODE_ENV !== 'production') {
+    global.__prisma = next
+  }
+  prisma = next
+  return next
 }
 
 prisma = getPrisma()

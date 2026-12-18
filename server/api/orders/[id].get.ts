@@ -1,12 +1,15 @@
 import { requireAuth } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
 import { resolveDestinationPin } from '~~/server/utils/customerPins'
+import { getRestrictedAdminCustomers } from '~~/server/utils/adminCustomers'
 
 export default defineEventHandler(async (event) => {
   await requireAuth(event)
   const id = event.context.params?.id
 
   if (!id) throw createError({ statusCode: 400, message: 'Missing order ID' })
+
+  const restricted = await getRestrictedAdminCustomers(event)
 
   const order = await prisma.order.findUnique({
     where: { id },
@@ -20,6 +23,7 @@ export default defineEventHandler(async (event) => {
           billingStatus: { include: { generatedBy: true } },
           packingStatus: { include: { assignedTo: true } },
           deliveryStatus: true,
+          timeline: { include: { performedBy: true }, orderBy: { timestamp: 'desc' } },
           items: { include: { product: true } },
           batches: {
             orderBy: { batchNumber: 'asc' },
@@ -57,6 +61,9 @@ export default defineEventHandler(async (event) => {
   })
 
   if (!order) throw createError({ statusCode: 404, message: 'Order not found' })
+  if (restricted && restricted.ids.includes(order.customerId)) {
+    throw createError({ statusCode: 403, message: 'You do not have permission to view orders for Admin-managed customers.' })
+  }
 
   // If this order is a child batch, also load all its sister batches for easy switching in UI
   let sisterBatches: any[] = []

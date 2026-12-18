@@ -7,8 +7,11 @@ export default defineEventHandler(async (event) => {
   const query = getQuery(event)
 
   let targetSalesPersonId: string | undefined = undefined
+  const canViewAllCompany = user.role === 'ADMIN' || (user.actionPermissions?.canViewAllCompanyOrders ?? true)
 
-  if (user.role === 'ADMIN') {
+  if (!canViewAllCompany) {
+    targetSalesPersonId = user.id
+  } else if (user.role === 'ADMIN') {
     if (query.salesPersonId && query.salesPersonId !== 'all') {
       targetSalesPersonId = String(query.salesPersonId)
     }
@@ -47,6 +50,7 @@ export default defineEventHandler(async (event) => {
     awaitingBilling,
     packing,
     readyForDelivery,
+    pendingAcknowledgement,
     delivered,
     dispatched,
     pendingApprovalOrders,
@@ -111,6 +115,16 @@ export default defineEventHandler(async (event) => {
         billingStatus: { status: 'GENERATED' },
         packingStatus: { status: 'PACKED' },
         overallStatus: { notIn: ['DELIVERED', 'CANCELLED'] },
+        ...fulfillableUnitCondition,
+        ...personFilter
+      }
+    }),
+    // 6. Pending Acknowledgement (Delivered orders/batches awaiting receipt acknowledgement)
+    prisma.order.count({
+      where: {
+        isApproved: true,
+        deliveryStatus: { status: 'DELIVERED', ackReceived: false },
+        overallStatus: { not: 'CANCELLED' },
         ...fulfillableUnitCondition,
         ...personFilter
       }
@@ -316,6 +330,7 @@ export default defineEventHandler(async (event) => {
     packing,
     awaitingBilling,
     readyForDelivery,
+    pendingAcknowledgement,
     delivered,
     orderFlow,
     orderTrends,

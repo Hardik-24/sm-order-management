@@ -5,10 +5,12 @@
   <NuxtLayout>
     <NuxtPage />
   </NuxtLayout>
+  <SpeedInsights />
 </template>
 
 <script setup lang="ts">
 import { onMounted } from 'vue'
+import { SpeedInsights } from '@vercel/speed-insights/vue'
 import Snackbar from '~/components/ui/Snackbar.vue'
 import NetworkStatusBanner from '~/components/ui/NetworkStatusBanner.vue'
 import { useNetworkDiagnostics } from '~/composables/useNetworkDiagnostics'

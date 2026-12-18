@@ -20,19 +20,22 @@ export const APP_PAGES: AppPageDef[] = [
 
   // Operations
   { key: 'QUOTATIONS', path: '/dashboard/quotations', label: 'Quotation Builder', category: 'Operations', description: 'Build and export live price quotes' },
+  { key: 'PENDING_ORDERS', path: '/dashboard/pending-orders', label: 'Pending Orders', category: 'Operations', description: 'Track item-level pending quantities, PO numbers, and short-closed items' },
   { key: 'APPROVE_ORDERS', path: '/dashboard/approve-orders', label: 'Approve Orders', category: 'Operations', description: 'Review and approve pending orders' },
   { key: 'PACKING', path: '/dashboard/packing', label: 'Packing Desk', category: 'Operations', description: 'Warehouse packing and order fulfillment' },
   { key: 'BILLING', path: '/dashboard/billing', label: 'Billing & Invoicing', category: 'Operations', description: 'Generate invoices and tax splits' },
   { key: 'DELIVERY', path: '/dashboard/delivery', label: 'Delivery & Dispatch', category: 'Operations', description: 'Trip planning and driver dispatch' },
+  { key: 'DRIVER_SETTLEMENT', path: '/dashboard/driver-settlement', label: 'Driver Settlement', category: 'Operations', description: 'Approve driver trip payouts, batch settle, and print vouchers' },
   { key: 'INVENTORY', path: '/dashboard/inventory', label: 'Stock Status', category: 'Operations', description: 'Stock levels and product availability' },
   { key: 'DRIVER_PORTAL', path: '/driver', label: 'Driver Portal', category: 'Operations', description: 'Driver delivery manifests, active trips, and live GPS transit console' },
 
   // Data
-  { key: 'CUSTOMERS', path: '/dashboard/customers', label: 'Customers', category: 'Data', description: 'Customer accounts and details' },
+  { key: 'CUSTOMERS', path: '/dashboard/customers', label: 'Parties', category: 'Data', description: 'Customer accounts and Admin-only suppliers' },
   { key: 'PRODUCTS', path: '/dashboard/products', label: 'Products', category: 'Data', description: 'Product catalog, pricing, and SKUs' },
   { key: 'VOUCHERS', path: '/dashboard/vouchers', label: 'BUSY Vouchers', category: 'Data', description: 'Search and inspect all historical and live BUSY sales invoices' },
   { key: 'PURCHASES', path: '/dashboard/purchases', label: 'Purchase Invoices', category: 'Data', description: 'Search and inspect all BUSY purchase invoices and supplier spend' },
-  { key: 'REPORTS', path: '/dashboard/reports', label: 'Reports & Syncing', category: 'Data', description: 'Financial statements, party ledgers, and BUSY-to-Tally syncing' },
+  { key: 'REPORTS', path: '/dashboard/reports', label: 'Reports', category: 'Data', description: 'Financial statements and party ledgers' },
+  { key: 'SYNCING', path: '/dashboard/syncing', label: 'Syncing', category: 'Data', description: 'BUSY-to-Tally voucher posting and accounting sync' },
 
   // Administration
   { key: 'ADMIN', path: '/dashboard/admin', label: 'Administration', category: 'Administration', description: 'Manage users, roles, and permissions' },
@@ -41,17 +44,17 @@ export const APP_PAGES: AppPageDef[] = [
 export const DEFAULT_ROLE_PAGES: Record<UserRole, string[]> = {
   ADMIN: [
     'OVERVIEW', 'ANALYTICS', 'ORDERS', 'CREATE_ORDER', 'QUICK_ORDER', 'ORDER_REQUESTS', 'CHAT',
-    'QUOTATIONS', 'APPROVE_ORDERS', 'PACKING', 'BILLING', 'DELIVERY', 'INVENTORY', 'DRIVER_PORTAL',
-    'CUSTOMERS', 'PRODUCTS', 'VOUCHERS', 'PURCHASES', 'REPORTS', 'ADMIN'
+    'QUOTATIONS', 'PENDING_ORDERS', 'APPROVE_ORDERS', 'PACKING', 'BILLING', 'DELIVERY', 'DRIVER_SETTLEMENT', 'INVENTORY', 'DRIVER_PORTAL',
+    'CUSTOMERS', 'PRODUCTS', 'VOUCHERS', 'PURCHASES', 'REPORTS', 'SYNCING', 'ADMIN'
   ],
   SUPERVISOR: [
     'OVERVIEW', 'ANALYTICS', 'ORDERS', 'CREATE_ORDER', 'ORDER_REQUESTS', 'CHAT',
-    'QUOTATIONS', 'APPROVE_ORDERS', 'PACKING', 'BILLING', 'DELIVERY', 'INVENTORY',
+    'QUOTATIONS', 'PENDING_ORDERS', 'APPROVE_ORDERS', 'PACKING', 'BILLING', 'DELIVERY', 'DRIVER_SETTLEMENT', 'INVENTORY',
     'CUSTOMERS', 'PRODUCTS', 'VOUCHERS', 'PURCHASES', 'REPORTS'
   ],
   SALES: [
     'OVERVIEW', 'ANALYTICS', 'ORDERS', 'CREATE_ORDER', 'ORDER_REQUESTS', 'CHAT',
-    'QUOTATIONS', 'APPROVE_ORDERS', 'CUSTOMERS', 'PRODUCTS', 'VOUCHERS', 'INVENTORY', 'REPORTS'
+    'QUOTATIONS', 'PENDING_ORDERS', 'APPROVE_ORDERS', 'CUSTOMERS', 'PRODUCTS', 'VOUCHERS', 'INVENTORY', 'REPORTS'
   ],
   BILLING: [
     'OVERVIEW', 'ORDERS', 'QUOTATIONS', 'BILLING', 'CUSTOMERS', 'PRODUCTS', 'VOUCHERS', 'REPORTS', 'CHAT'
@@ -78,16 +81,19 @@ export function getPageKeyFromPath(path: string): string | null {
   if (cleanPath.startsWith('/dashboard/orders')) return 'ORDERS'
   if (cleanPath.startsWith('/dashboard/order-requests')) return 'ORDER_REQUESTS'
   if (cleanPath.startsWith('/dashboard/quotations')) return 'QUOTATIONS'
+  if (cleanPath.startsWith('/dashboard/pending-orders')) return 'PENDING_ORDERS'
   if (cleanPath.startsWith('/dashboard/approve-orders')) return 'APPROVE_ORDERS'
   if (cleanPath.startsWith('/dashboard/packing')) return 'PACKING'
   if (cleanPath.startsWith('/dashboard/billing')) return 'BILLING'
   if (cleanPath.startsWith('/dashboard/delivery')) return 'DELIVERY'
+  if (cleanPath.startsWith('/dashboard/driver-settlement')) return 'DRIVER_SETTLEMENT'
   if (cleanPath.startsWith('/dashboard/inventory')) return 'INVENTORY'
   if (cleanPath.startsWith('/dashboard/customers')) return 'CUSTOMERS'
   if (cleanPath.startsWith('/dashboard/products')) return 'PRODUCTS'
   if (cleanPath.startsWith('/dashboard/vouchers')) return 'VOUCHERS'
   if (cleanPath.startsWith('/dashboard/purchases')) return 'PURCHASES'
   if (cleanPath.startsWith('/dashboard/reports')) return 'REPORTS'
+  if (cleanPath.startsWith('/dashboard/syncing')) return 'SYNCING'
   if (cleanPath.startsWith('/dashboard/chat')) return 'CHAT'
   if (cleanPath.startsWith('/dashboard/admin')) return 'ADMIN'
 
@@ -163,6 +169,7 @@ export const DEFAULT_ROLE_ACTION_PERMISSIONS: Record<UserRole, UserActionPermiss
     canManageBatches: true,
     canDownloadPartyLedger: true,
     canPostBusyToTally: true,
+    canViewAdminCustomers: true,
   },
   SUPERVISOR: {
     canEditOrders: true,
@@ -177,6 +184,7 @@ export const DEFAULT_ROLE_ACTION_PERMISSIONS: Record<UserRole, UserActionPermiss
     canManageBatches: true,
     canDownloadPartyLedger: false,
     canPostBusyToTally: true,
+    canViewAdminCustomers: false,
   },
   SALES: {
     canEditOrders: true,
@@ -191,6 +199,7 @@ export const DEFAULT_ROLE_ACTION_PERMISSIONS: Record<UserRole, UserActionPermiss
     canManageBatches: false,
     canDownloadPartyLedger: false,
     canPostBusyToTally: false,
+    canViewAdminCustomers: false,
   },
   BILLING: {
     canEditOrders: false,
@@ -205,6 +214,7 @@ export const DEFAULT_ROLE_ACTION_PERMISSIONS: Record<UserRole, UserActionPermiss
     canManageBatches: false,
     canDownloadPartyLedger: false,
     canPostBusyToTally: false,
+    canViewAdminCustomers: false,
   },
   PACKING: {
     canEditOrders: false,
@@ -219,6 +229,7 @@ export const DEFAULT_ROLE_ACTION_PERMISSIONS: Record<UserRole, UserActionPermiss
     canManageBatches: false,
     canDownloadPartyLedger: false,
     canPostBusyToTally: false,
+    canViewAdminCustomers: false,
   },
   DELIVERY: {
     canEditOrders: false,
@@ -233,6 +244,7 @@ export const DEFAULT_ROLE_ACTION_PERMISSIONS: Record<UserRole, UserActionPermiss
     canManageBatches: false,
     canDownloadPartyLedger: false,
     canPostBusyToTally: false,
+    canViewAdminCustomers: false,
   },
 }
 
@@ -256,6 +268,7 @@ export function getEffectiveActionPermissions(
       canManageBatches: false,
       canDownloadPartyLedger: false,
       canPostBusyToTally: false,
+      canViewAdminCustomers: false,
     }
   }
 
@@ -274,6 +287,7 @@ export function getEffectiveActionPermissions(
       canManageBatches: true,
       canDownloadPartyLedger: true,
       canPostBusyToTally: true,
+      canViewAdminCustomers: true,
     }
   }
 
@@ -291,6 +305,7 @@ export function getEffectiveActionPermissions(
     canManageBatches: false,
     canDownloadPartyLedger: false,
     canPostBusyToTally: false,
+    canViewAdminCustomers: false,
   }
 
   const userPerms = (user.actionPermissions && typeof user.actionPermissions === 'object')
@@ -310,6 +325,7 @@ export function getEffectiveActionPermissions(
     canManageBatches: userPerms.canManageBatches !== undefined ? Boolean(userPerms.canManageBatches) : Boolean(defaults.canManageBatches),
     canDownloadPartyLedger: userPerms.canDownloadPartyLedger !== undefined ? Boolean(userPerms.canDownloadPartyLedger) : Boolean(defaults.canDownloadPartyLedger),
     canPostBusyToTally: userPerms.canPostBusyToTally !== undefined ? Boolean(userPerms.canPostBusyToTally) : Boolean(defaults.canPostBusyToTally),
+    canViewAdminCustomers: userPerms.canViewAdminCustomers !== undefined ? Boolean(userPerms.canViewAdminCustomers) : Boolean(defaults.canViewAdminCustomers),
   }
 }
 

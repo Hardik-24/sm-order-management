@@ -417,6 +417,7 @@ export default defineEventHandler(async (event) => {
       <TALLYMESSAGE xmlns:UDF="TallyUDF">
         <VOUCHER VCHTYPE="${vchType}" ACTION="Create" OBJVIEW="Invoice Voucher View">
           <DATE>${vchDate}</DATE>
+          <EFFECTIVEDATE>${vchDate}</EFFECTIVEDATE>
           <VOUCHERTYPENAME>${vchType}</VOUCHERTYPENAME>
           <VOUCHERNUMBER>${vchNo}</VOUCHERNUMBER>
           ${referenceXml}

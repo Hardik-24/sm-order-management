@@ -54,7 +54,15 @@ const handleItemLinked = (updatedOrder: any) => {
   notifyChange({ orderId: order.value?.id, action: 'ORDER_UPDATED' })
 }
 
+const isMasterWithBatches = computed(() => {
+  return Boolean(!order.value?.parentOrderId && Array.isArray(order.value?.batches) && order.value.batches.length > 0)
+})
+
 const openAdminStatusModal = () => {
+  if (isMasterWithBatches.value) {
+    showError("This order is split into batches - can't edit master order status directly.")
+    return
+  }
   isAdminStatusModalOpen.value = true
 }
 
@@ -270,11 +278,16 @@ const getBatchPipeline = (batch: any) => {
 
   // 3. Delivery
   const delvStat = batch.deliveryStatus?.status
-  let delvStatus: 'completed' | 'in_progress' | 'waiting' = 'waiting'
+  let delvStatus: 'completed' | 'in_progress' | 'ack_pending' | 'waiting' = 'waiting'
   let delvText = 'Pending'
   if (delvStat === 'DELIVERED') {
-    delvStatus = 'completed'
-    delvText = 'Delivered'
+    if ((batch.deliveryStatus as any)?.ackReceived) {
+      delvStatus = 'completed'
+      delvText = 'Ack Received'
+    } else {
+      delvStatus = 'ack_pending'
+      delvText = 'Ack Pending'
+    }
   } else if (delvStat === 'OUT_FOR_DELIVERY' || delvStat === 'DISPATCHED') {
     delvStatus = 'in_progress'
     delvText = 'On Road'
@@ -360,6 +373,20 @@ interface NavigationEntry {
 }
 
 const navigationStack = ref<NavigationEntry[]>([])
+
+const getActualCreatorName = (targetOrder: any): string | null => {
+  if (!targetOrder) return null
+  const createdEntry = targetOrder.timeline?.find((t: any) => t.action?.includes('Created'))
+  const performer = createdEntry?.performedBy
+  if (!performer?.name) return null
+  if (performer.id && targetOrder.salesPersonId && performer.id === targetOrder.salesPersonId) {
+    return null
+  }
+  if (performer.name.trim() === (targetOrder.salesPerson?.name || '').trim()) {
+    return null
+  }
+  return performer.name
+}
 
 const canGoBack = computed(() => {
   return navigationStack.value.length > 0 || (isChildBatch.value && Boolean(order.value?.parentOrderId))
@@ -1091,9 +1118,14 @@ const customerOptions = computed(() => {
   })
 })
 
+const nonTradeCategoryNames = new Set(['GENERAL', 'Services', 'DISPLAY SHOWROOM', 'MACHINE'])
+
+const isServiceProduct = (p: any) =>
+  (p?.category?.name || '').trim().toLowerCase() === 'services'
+
 const productOptions = computed(() => {
   return (productsList.value || [])
-    .filter(p => p.isBusySynced !== false)
+    .filter(p => p.isBusySynced !== false && !nonTradeCategoryNames.has(p?.category?.name || ''))
     .map(p => ({
     label: p.name,
     sku: p.sku,
@@ -1104,6 +1136,21 @@ const productOptions = computed(() => {
     subtitle: p.category?.name || '',
     isBusySynced: p.isBusySynced
   }))
+})
+
+const serviceProductOptions = computed(() => {
+  return (productsList.value || [])
+    .filter(p => p.isBusySynced !== false && isServiceProduct(p))
+    .map(p => ({
+      label: p.name,
+      sku: p.sku,
+      value: p.id,
+      stock: p.stock ?? 0,
+      unit: p.unit || '',
+      hsnCode: p.hsnCode || '',
+      subtitle: p.category?.name || 'Services',
+      isBusySynced: p.isBusySynced
+    }))
 })
 
 const closePanel = (forceClose = false) => {
@@ -1434,6 +1481,12 @@ const getStepStatus = (step: string) => {
 
 const getStepColor = (step: string) => {
   const status = getStepStatus(step)
+  if (step === 'DELIVERY' && status === 'DELIVERED') {
+    if ((order.value?.deliveryStatus as any)?.ackReceived) {
+      return 'text-emerald-700 border-emerald-500 bg-emerald-50'
+    }
+    return 'text-purple-700 border-purple-500 bg-purple-50'
+  }
   if (['COMPLETED', 'APPROVED', 'GENERATED', 'PACKED', 'DELIVERED'].includes(status)) {
     return 'text-emerald-700 border-emerald-500 bg-emerald-50'
   }
@@ -1514,10 +1567,11 @@ const currentEditSubItem = ref({
   productSku: '',
   isTaxInclusive: false,
   applyLastPrice: false,
-  itemNotes: ''
+  itemNotes: '',
+  isService: false
 })
 
-const openAddSubItemModal = () => {
+const openAddSubItemModal = (isService = false) => {
   editingSubItemIndex.value = null
   currentEditSubItem.value = {
     id: undefined,
@@ -1528,7 +1582,8 @@ const openAddSubItemModal = () => {
     productSku: '',
     isTaxInclusive: false,
     applyLastPrice: false,
-    itemNotes: ''
+    itemNotes: '',
+    isService
   }
   isEditSubItemModalOpen.value = true
 }
@@ -1537,7 +1592,11 @@ const openEditSubItemModal = (index: number) => {
   if (index < 0 || index >= editForm.value.items.length) return
   editingSubItemIndex.value = index
   const src = editForm.value.items[index]
-  currentEditSubItem.value = { ...src }
+  const matchedProd = getEditSelectedProduct(src.productId)
+  currentEditSubItem.value = {
+    ...src,
+    isService: Boolean((src as any).isService) || isServiceProduct(matchedProd)
+  }
   if (editForm.value.customerId && src.productId) {
     if (editHistoricalPricesMap.value[src.productId] === undefined) {
       fetchEditHistoricalPrice(editForm.value.customerId, src.productId)
@@ -1604,17 +1663,22 @@ const saveEditSubItem = (addAnother = false) => {
   }
 
   const cleanItem = { ...item }
+  let addedNewIndex: number | null = null
 
   if (editingSubItemIndex.value !== null) {
     editForm.value.items[editingSubItemIndex.value] = cleanItem
   } else {
     editForm.value.items.push(cleanItem)
+    addedNewIndex = editForm.value.items.length - 1
   }
 
   if (addAnother) {
     openAddSubItemModal()
   } else {
     closeEditSubItemModal()
+    if (addedNewIndex !== null) {
+      scrollToEditItem(addedNewIndex)
+    }
   }
 }
 
@@ -1680,12 +1744,12 @@ const openEditModal = async () => {
   })
   
   try {
-    if (!customersList.value.length) {
-      customersList.value = await $fetch('/api/customers') as any[]
-    }
-    if (!productsList.value.length) {
-      productsList.value = await $fetch('/api/products?lite=1') as any[]
-    }
+    const [custRes, prodRes] = await Promise.all([
+      !customersList.value.length ? ($fetch('/api/customers') as Promise<any[]>) : Promise.resolve(null),
+      !productsList.value.length ? ($fetch('/api/products?lite=1&includeNonTrade=true') as Promise<any[]>) : Promise.resolve(null)
+    ])
+    if (custRes) customersList.value = custRes
+    if (prodRes) productsList.value = prodRes
   } catch (err) {
     console.error("Failed to fetch dropdowns", err)
   }
@@ -1695,6 +1759,10 @@ const openEditModal = async () => {
     customerId: order.value.customerId,
     deliveryAddress: order.value.deliveryAddress || '',
     paymentTerms: order.value.paymentTerms || '',
+    poNumber: (order.value as any).poNumber || '',
+    requiredDeliveryDate: (order.value as any).requiredDeliveryDate
+      ? new Date((order.value as any).requiredDeliveryDate).toISOString().slice(0, 10)
+      : '',
     notes: order.value.notes || '',
     isUrgent: Boolean(order.value.isUrgent),
     vehicleMode: order.value.vehicleMode || 'OUR_FLEET',
@@ -1955,9 +2023,19 @@ const getEditSelectedProduct = (prodId?: string) => {
   return productsList.value.find((p: any) => p.id === prodId)
 }
 
-const addEditItem = () => {
+const scrollToEditItem = (idx: number) => {
+  nextTick(() => {
+    if (!editModalCardRef.value) return
+    const el = editModalCardRef.value.querySelector(`[data-edit-item-idx="${idx}"]`) as HTMLElement | null
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  })
+}
+
+const addEditItem = (isService = false) => {
   if (editUiMode.value === 'modern') {
-    openAddSubItemModal()
+    openAddSubItemModal(isService)
   } else {
     editForm.value.items.push({ 
       productId: '', 
@@ -1966,8 +2044,10 @@ const addEditItem = () => {
       taxRate: 18,
       isTaxInclusive: false,
       applyLastPrice: false,
-      itemNotes: ''
-    })
+      itemNotes: '',
+      isService
+    } as any)
+    scrollToEditItem(editForm.value.items.length - 1)
   }
 }
 
@@ -2021,12 +2101,15 @@ const editOrderTotal = computed(() => {
   return editForm.value.items.reduce((sum, item) => sum + calculateEditItemTotal(item), 0)
 })
 
+const isSavingEdit = ref(false)
+
 const saveEdit = async () => {
-  if (!order.value) return
+  if (!order.value || isSavingEdit.value) return
   if (!editForm.value.items.length) {
     alert("Order must have at least one item.")
     return
   }
+  isSavingEdit.value = true
   showSaving('Saving Changes...')
   try {
     const updatedOrder = await $fetch<any>(`/api/orders/${order.value.id}`, {
@@ -2053,6 +2136,8 @@ const saveEdit = async () => {
     const errorMsg = err.data?.message || err.data?.statusMessage || err.message || (isChildBatch.value ? 'Failed to update batch' : 'Failed to update order')
     showError(errorMsg)
     alert(errorMsg)
+  } finally {
+    isSavingEdit.value = false
   }
 }
 
@@ -2317,7 +2402,7 @@ onUnmounted(() => {
 
   <Teleport to="body">
     <div v-if="isOpen" class="fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:inset-0 z-[500] overflow-hidden pointer-events-none flex justify-end" data-modal-container="order-detail-panel">
-      <div class="absolute inset-0 bg-black/30 backdrop-blur-[2px] pointer-events-auto transition-opacity" @click="closePanel" data-modal-backdrop="true"></div>
+      <div class="absolute inset-0 bg-black/35 md:bg-black/30 md:backdrop-blur-[2px] pointer-events-auto transition-opacity" @click="closePanel" data-modal-backdrop="true"></div>
       
       <div 
         class="relative z-10 max-w-full w-full bg-white shadow-2xl pointer-events-auto flex flex-col h-full overflow-hidden transform transition-all duration-300 border-l border-gray-200/80 ml-auto"
@@ -2385,11 +2470,12 @@ onUnmounted(() => {
             <button 
               v-if="canEditOrderStatus"
               @click="openAdminStatusModal" 
-              title="Edit Status Across Departments"
-              class="px-2.5 py-1.5 text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+              :title="isMasterWithBatches ? 'This order is split into batches - can\'t edit master order status directly.' : 'Edit Status Across Departments'"
+              class="px-2.5 py-1.5 text-xs font-semibold border rounded-lg transition-colors flex items-center gap-1.5"
+              :class="isMasterWithBatches ? 'text-gray-400 bg-gray-100 border-gray-200 cursor-not-allowed opacity-75' : 'text-purple-700 bg-purple-50 hover:bg-purple-100 border-purple-200 cursor-pointer'"
             >
-              <SlidersHorizontal class="w-3.5 h-3.5 text-purple-600 shrink-0" />
-              <span>Edit Status</span>
+              <SlidersHorizontal class="w-3.5 h-3.5 shrink-0" :class="isMasterWithBatches ? 'text-gray-400' : 'text-purple-600'" />
+              <span>{{ isChildBatch ? 'Edit Batch Status' : 'Edit Status' }}</span>
             </button>
 
             <!-- Mobile More Actions Dropdown (•••) -->
@@ -2533,11 +2619,12 @@ onUnmounted(() => {
             <button 
               v-if="canEditOrderStatus"
               @click="openAdminStatusModal" 
-              title="Edit Status Across Departments"
-              class="px-3 py-1.5 text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+              :title="isMasterWithBatches ? 'This order is split into batches - can\'t edit master order status directly.' : 'Edit Status Across Departments'"
+              class="px-3 py-1.5 text-xs font-semibold border rounded-lg transition-colors flex items-center gap-1.5"
+              :class="isMasterWithBatches ? 'text-gray-400 bg-gray-100 border-gray-200 cursor-not-allowed opacity-75' : 'text-purple-700 bg-purple-50 hover:bg-purple-100 border-purple-200 cursor-pointer'"
             >
-              <SlidersHorizontal class="w-3.5 h-3.5 text-purple-600 shrink-0" />
-              <span>Edit Status</span>
+              <SlidersHorizontal class="w-3.5 h-3.5 shrink-0" :class="isMasterWithBatches ? 'text-gray-400' : 'text-purple-600'" />
+              <span>{{ isChildBatch ? 'Edit Batch Status' : 'Edit Status' }}</span>
             </button>
 
             <!-- Create Batch Button -->
@@ -3087,6 +3174,37 @@ onUnmounted(() => {
               </div>
             </div>
 
+            <!-- Delivery Acknowledgement Status (Below Workflow Pipeline, Above Customer & Order Details) -->
+            <div
+              v-if="order.overallStatus !== 'CANCELLED' && (order.overallStatus === 'DELIVERED' || order.deliveryStatus?.status === 'DELIVERED')"
+              class="rounded-xl border px-4 py-3 flex items-center justify-between gap-3 shadow-2xs"
+              :class="(order.deliveryStatus as any)?.ackReceived ? 'bg-emerald-50/70 border-emerald-200' : 'bg-amber-50/70 border-amber-200'"
+            >
+              <div class="min-w-0">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-gray-700">
+                  Delivery Acknowledgement
+                </div>
+                <div class="text-xs text-gray-600 mt-0.5">
+                  <template v-if="(order.deliveryStatus as any)?.ackReceived">
+                    Signed receipt collected
+                    <span v-if="(order.deliveryStatus as any)?.ackReceivedBy"> by <strong class="text-gray-900">{{ (order.deliveryStatus as any).ackReceivedBy }}</strong></span>
+                    <span v-if="(order.deliveryStatus as any)?.ackReceivedAt"> on {{ formatDateTime((order.deliveryStatus as any).ackReceivedAt) }}</span>
+                  </template>
+                  <template v-else>
+                    Awaiting signed delivery challan / bill acknowledgement receipt.
+                  </template>
+                </div>
+              </div>
+              <span
+                class="px-2.5 py-1 text-[11px] font-bold rounded-full border shrink-0 uppercase tracking-wider"
+                :class="(order.deliveryStatus as any)?.ackReceived
+                  ? 'text-emerald-800 bg-emerald-100 border-emerald-300'
+                  : 'text-amber-800 bg-amber-100 border-amber-300'"
+              >
+                {{ (order.deliveryStatus as any)?.ackReceived ? 'Ack Received' : 'Ack Pending' }}
+              </span>
+            </div>
+
             <!-- B. Customer & Order Information Grid -->
             <div class="bg-white rounded-xl border border-gray-200/80 p-4 shadow-2xs">
               <div class="flex justify-between items-center mb-3 pb-2.5 border-b border-gray-100">
@@ -3134,6 +3252,9 @@ onUnmounted(() => {
                     <User class="w-3.5 h-3.5 text-gray-400 shrink-0" />
                     <span class="truncate">{{ order.salesPerson?.name || order.timeline?.find(t => t.action?.includes('Created'))?.performedBy?.name || '—' }}</span>
                   </div>
+                  <span v-if="getActualCreatorName(order)" class="block text-[11px] text-gray-500 mt-0.5">
+                    Actual Creator: <span class="font-medium text-gray-700">{{ getActualCreatorName(order) }}</span>
+                  </span>
                 </div>
 
                 <!-- Contact Phone (Full width on mobile so multiple numbers never collide) -->
@@ -3319,13 +3440,13 @@ onUnmounted(() => {
                     <thead class="bg-gray-50/80 text-[11px] font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200/70">
                       <tr>
                         <th class="px-3.5 py-2.5 font-semibold" :class="context === 'packing' ? 'min-w-[240px]' : ''">Product</th>
-                        <th v-if="context !== 'packing' && context !== 'delivery'" class="px-3 py-2.5 font-semibold text-right">Rate</th>
                         <th 
                           class="px-3 py-2.5 font-semibold" 
                           :class="context === 'packing' ? 'text-center whitespace-nowrap w-28' : 'text-right'"
                         >
                           {{ context === 'approval' && (order as any)?.isApproved ? 'Approved Qty' : (context === 'packing' ? 'Approved Qty' : 'Qty') }}
                         </th>
+                        <th v-if="context !== 'packing' && context !== 'delivery'" class="px-3 py-2.5 font-semibold text-right">Rate</th>
                         <th v-if="context !== 'packing' && context !== 'delivery'" class="px-3.5 py-2.5 font-semibold text-right">Total</th>
                         <th v-if="context === 'packing'" class="px-3 py-2.5 font-semibold text-center whitespace-nowrap w-40">Packing Qty</th>
                         <th v-if="context === 'packing'" class="px-3.5 py-2.5 font-semibold text-center whitespace-nowrap w-24">Packed</th>
@@ -3405,6 +3526,9 @@ onUnmounted(() => {
                             <span v-if="(item as any)?.applyLastPrice && context !== 'delivery'" class="text-[9px] font-bold uppercase tracking-wider bg-teal-50 text-teal-700 px-1.5 py-0.5 rounded border border-teal-200/70" title="Apply Last Price">
                               Last Price
                             </span>
+                            <span v-if="(item as any)?.isShortClosed" class="text-[9px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-300" title="Remaining pending quantity was manually marked as Short Closed">
+                              Short Closed
+                            </span>
                             <div 
                               v-if="(item as any)?.itemNotes" 
                               class="text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200/70 inline-block" 
@@ -3414,11 +3538,6 @@ onUnmounted(() => {
                               💬 {{ (item as any)?.itemNotes }}
                             </div>
                           </div>
-                        </td>
-
-                        <!-- Rate Column (Hidden in Packing and Delivery) -->
-                        <td v-if="context !== 'packing' && context !== 'delivery'" class="px-3 py-3 text-right font-medium text-gray-600 tabular-nums whitespace-nowrap">
-                          {{ formatPriceExact(item.unitPrice || 0) }}
                         </td>
 
                         <!-- Approved Qty Column -->
@@ -3445,6 +3564,11 @@ onUnmounted(() => {
                               </span>
                             </span>
                           </div>
+                        </td>
+
+                        <!-- Rate Column (Hidden in Packing and Delivery) -->
+                        <td v-if="context !== 'packing' && context !== 'delivery'" class="px-3 py-3 text-right font-medium text-gray-600 tabular-nums whitespace-nowrap">
+                          {{ formatPriceExact(item.unitPrice || 0) }}
                         </td>
 
                         <!-- Total Column (Hidden in Packing and Delivery) -->
@@ -3953,6 +4077,9 @@ onUnmounted(() => {
                     <User class="w-3.5 h-3.5 text-gray-400 shrink-0" />
                     <span class="truncate">{{ (order as any).parentOrder?.salesPerson?.name || order.salesPerson?.name || '—' }}</span>
                   </div>
+                  <span v-if="getActualCreatorName((order as any).parentOrder || order)" class="block text-[11px] text-gray-500 mt-0.5">
+                    Actual Creator: <span class="font-medium text-gray-700">{{ getActualCreatorName((order as any).parentOrder || order) }}</span>
+                  </span>
                 </div>
 
                 <!-- Payment Terms -->
@@ -4327,6 +4454,7 @@ onUnmounted(() => {
                             class="relative flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-full text-xs shrink-0 transition-all shadow-2xs"
                             :class="[
                               step.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border-2 border-emerald-500' :
+                              step.status === 'ack_pending' ? 'bg-purple-50 text-purple-700 border-2 border-purple-500' :
                               step.status === 'in_progress' ? 'bg-blue-50 text-blue-700 border-2 border-blue-500 animate-pulse ring-2 ring-blue-400/20' :
                               step.status === 'paused' ? 'bg-amber-50 text-amber-700 border-2 border-amber-500' :
                               'bg-gray-50 text-gray-400 border-2 border-gray-200 opacity-60'
@@ -4720,9 +4848,9 @@ onUnmounted(() => {
   <!-- Edit Order Modal -->
   <Teleport to="body">
     <div v-if="isEditModalOpen" data-modal-container class="fixed inset-0 z-[600] flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div class="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity" @click="handleAttemptCancelEdit"></div>
+      <div class="absolute inset-0 bg-black/50 transition-opacity" @click="handleAttemptCancelEdit"></div>
       
-      <div ref="editModalCardRef" class="relative bg-[#faf8f5] w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col max-h-[94dvh] md:max-h-[92vh] overflow-hidden transform transition-all border border-gray-200">
+      <div ref="editModalCardRef" class="relative bg-[#faf8f5] w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col max-h-[94dvh] md:max-h-[92vh] overflow-hidden border border-gray-200">
         <div class="px-3.5 py-3 sm:px-6 sm:py-4 border-b border-gray-200 bg-white flex items-center justify-between shrink-0 gap-2">
           <h2 class="text-base sm:text-lg font-bold text-gray-900 truncate">{{ isChildBatch ? 'Edit Batch:' : 'Edit Order:' }} {{ order?.orderNumber }}</h2>
           <div class="flex items-center gap-2 sm:gap-3 shrink-0">
@@ -4914,6 +5042,27 @@ onUnmounted(() => {
                     class="w-full"
                   />
                 </div>
+                <div>
+                  <label class="block text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">
+                    Purchase Order (PO #) <span class="text-[10px] font-normal normal-case text-gray-400">(Optional)</span>
+                  </label>
+                  <input
+                    v-model="(editForm as any).poNumber"
+                    type="text"
+                    placeholder="e.g. PO/STK/26-27/2888"
+                    class="w-full text-sm border border-gray-300 rounded-lg p-2.5 focus:ring-[#1b3b5f] focus:border-[#1b3b5f]"
+                  />
+                </div>
+                <div>
+                  <label class="block text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">
+                    Required Delivery Date <span class="text-[10px] font-normal normal-case text-gray-400">(Optional)</span>
+                  </label>
+                  <input
+                    v-model="(editForm as any).requiredDeliveryDate"
+                    type="date"
+                    class="w-full text-sm border border-gray-300 rounded-lg p-2.5 focus:ring-[#1b3b5f] focus:border-[#1b3b5f] cursor-pointer"
+                  />
+                </div>
                 <!-- Transport / Vehicle Selection Mode Tiles -->
                 <div class="col-span-1 sm:col-span-2">
                   <label class="block text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
@@ -5088,9 +5237,14 @@ onUnmounted(() => {
                   </h3>
                   <span v-if="editUiMode === 'modern'" class="text-[10px] text-gray-400 font-medium hidden sm:inline">• Tap item to edit</span>
                 </div>
-                <button type="button" @click="addEditItem" class="text-xs font-bold text-[#1b3b5f] flex items-center gap-1 hover:underline cursor-pointer">
-                  <Plus class="w-3.5 h-3.5" /> Add Product
-                </button>
+                <div class="flex items-center gap-3">
+                  <button type="button" @click="addEditItem(false)" class="text-xs font-bold text-[#1b3b5f] flex items-center gap-1 hover:underline cursor-pointer">
+                    <Plus class="w-3.5 h-3.5" /> Add Product
+                  </button>
+                  <button type="button" @click="addEditItem(true)" class="text-xs font-bold text-indigo-700 flex items-center gap-1 hover:underline cursor-pointer">
+                    <Plus class="w-3.5 h-3.5" /> Add Service
+                  </button>
+                </div>
               </div>
               
               <!-- Mode A: Modern Item Summary Cards -->
@@ -5099,6 +5253,7 @@ onUnmounted(() => {
                   <div 
                     v-for="(item, idx) in editForm.items" 
                     :key="idx" 
+                    :data-edit-item-idx="idx"
                     @click="openEditSubItemModal(idx)"
                     class="group bg-white hover:bg-slate-50/80 p-3 sm:p-3.5 rounded-2xl border border-slate-200/90 hover:border-[#1b3b5f]/40 shadow-2xs hover:shadow-xs transition-all cursor-pointer relative select-none"
                   >
@@ -5217,26 +5372,44 @@ onUnmounted(() => {
                     </div>
                     <p class="text-sm font-bold text-gray-800">No products in order</p>
                     <p class="text-xs text-gray-500 mt-1">Tap below to add a product to this order.</p>
-                    <button
-                      type="button"
-                      @click="openAddSubItemModal"
-                      class="mt-4 px-4 py-2 bg-[#1b3b5f] hover:bg-[#132c49] text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95"
-                    >
-                      <Plus class="w-3.5 h-3.5" />
-                      <span>Add Product</span>
-                    </button>
+                    <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        @click="openAddSubItemModal(false)"
+                        class="px-4 py-2 bg-[#1b3b5f] hover:bg-[#132c49] text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95"
+                      >
+                        <Plus class="w-3.5 h-3.5" />
+                        <span>Add Product</span>
+                      </button>
+                      <button
+                        type="button"
+                        @click="openAddSubItemModal(true)"
+                        class="px-4 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95"
+                      >
+                        <Plus class="w-3.5 h-3.5" />
+                        <span>Add Service</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
                 <!-- Add Item Button directly below items in Modern Mode -->
-                <div v-if="editForm.items.length > 0" class="pt-2">
+                <div v-if="editForm.items.length > 0" class="pt-2 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    @click="openAddSubItemModal"
-                    class="w-full py-2.5 bg-[#1b3b5f] hover:bg-[#132c49] text-white text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
+                    @click="openAddSubItemModal(false)"
+                    class="flex-1 py-2.5 bg-[#1b3b5f] hover:bg-[#132c49] text-white text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
                   >
                     <Plus class="w-3.5 h-3.5" />
                     <span>Add Product</span>
+                  </button>
+                  <button
+                    type="button"
+                    @click="openAddSubItemModal(true)"
+                    class="py-2.5 px-4 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
+                  >
+                    <Plus class="w-3.5 h-3.5" />
+                    <span>Add Service</span>
                   </button>
                 </div>
               </template>
@@ -5244,16 +5417,18 @@ onUnmounted(() => {
               <!-- Mode B: Classic Full Inline Items Rows -->
               <template v-else>
                 <div class="space-y-4">
-                  <div v-for="(item, idx) in editForm.items" :key="idx" class="bg-gray-50/80 p-4 rounded-xl border border-gray-200 space-y-3">
+                  <div v-for="(item, idx) in editForm.items" :key="idx" :data-edit-item-idx="idx" class="bg-gray-50/80 p-4 rounded-xl border border-gray-200 space-y-3">
                     <div class="flex flex-wrap md:flex-nowrap gap-4 items-end">
-                      <!-- Product Select with Direct SearchCombobox -->
+                      <!-- Product / Service Select with Direct SearchCombobox -->
                       <div class="flex-1 w-full min-w-0">
-                        <label class="block text-[10px] uppercase font-bold text-gray-500 mb-1.5">Product *</label>
+                        <label class="block text-[10px] uppercase font-bold text-gray-500 mb-1.5">
+                          {{ (item as any).isService || isServiceProduct(getEditSelectedProduct(item.productId)) ? 'Service (BUSY Services) *' : 'Product *' }}
+                        </label>
                         <SearchCombobox 
                           :modelValue="item.productId"
                           @update:modelValue="val => { item.productId = val; onEditProductChange(idx) }"
-                          :options="productOptions"
-                          placeholder="Search product by SKU, name, brand..."
+                          :options="(item as any).isService ? serviceProductOptions : productOptions"
+                          :placeholder="(item as any).isService ? 'Search service (Freight, Pressing...)...' : 'Search product by SKU, name, brand...'"
                           class="w-full"
                         />
 
@@ -5268,6 +5443,7 @@ onUnmounted(() => {
 
                           <div class="flex flex-wrap items-center gap-1.5">
                             <span 
+                              v-if="!(item as any).isService && !isServiceProduct(getEditSelectedProduct(item.productId))"
                               class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border shadow-2xs"
                               :class="[
                                 Number(getEditSelectedProduct(item.productId)?.stock ?? 0) <= 0 
@@ -5467,14 +5643,24 @@ onUnmounted(() => {
 
                 <!-- Bottom Add Item Actions (Below last item added in list) -->
                 <div v-if="editForm.items.length > 0" class="flex items-center justify-between pt-3 pb-1 flex-wrap gap-2.5 border-t border-gray-100">
-                  <button
-                    type="button"
-                    @click="addEditItem"
-                    class="px-3.5 py-2 bg-[#1b3b5f] hover:bg-[#132c49] text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-                  >
-                    <Plus class="w-3.5 h-3.5" />
-                    <span>Add Product</span>
-                  </button>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      @click="addEditItem(false)"
+                      class="px-3.5 py-2 bg-[#1b3b5f] hover:bg-[#132c49] text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
+                    >
+                      <Plus class="w-3.5 h-3.5" />
+                      <span>Add Product</span>
+                    </button>
+                    <button
+                      type="button"
+                      @click="addEditItem(true)"
+                      class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
+                    >
+                      <Plus class="w-3.5 h-3.5" />
+                      <span>Add Service</span>
+                    </button>
+                  </div>
                   <span class="text-xs text-gray-500 font-medium">
                     {{ editForm.items.length }} {{ editForm.items.length === 1 ? 'item' : 'items' }} added
                   </span>
@@ -5501,9 +5687,10 @@ onUnmounted(() => {
             <button 
               type="button" 
               @click="saveEdit" 
-              class="px-5 py-2 text-xs sm:text-sm font-bold bg-[#1b3b5f] hover:bg-[#132c49] text-white rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
+              :disabled="isSavingEdit"
+              class="px-5 py-2 text-xs sm:text-sm font-bold bg-[#1b3b5f] hover:bg-[#132c49] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              <span>Save Changes</span>
+              <span>{{ isSavingEdit ? 'Saving...' : 'Save Changes' }}</span>
             </button>
           </div>
         </div>
@@ -5535,10 +5722,10 @@ onUnmounted(() => {
             </div>
             <div>
               <h3 class="text-sm sm:text-base font-bold text-gray-900 leading-tight">
-                {{ editingSubItemIndex !== null ? `Edit Item #${editingSubItemIndex + 1}` : 'Add Product to Order' }}
+                {{ editingSubItemIndex !== null ? `Edit Item #${editingSubItemIndex + 1}` : (currentEditSubItem.isService ? 'Add Service to Order' : 'Add Product to Order') }}
               </h3>
               <p class="text-[11px] text-gray-500">
-                Select product, quantity, and pricing
+                {{ currentEditSubItem.isService ? 'Select service (Freight, Pressing...), quantity, and rate' : 'Select product, quantity, and pricing' }}
               </p>
             </div>
           </div>
@@ -5554,21 +5741,24 @@ onUnmounted(() => {
 
         <!-- Modal Body (Scrollable) -->
         <div class="p-4 sm:p-5 space-y-4 overflow-y-auto text-xs">
-          <!-- 1. Product Field -->
+          <!-- 1. Product / Service Field -->
           <div class="space-y-1.5">
-            <label class="block text-[10px] uppercase font-bold text-gray-500">Product *</label>
+            <label class="block text-[10px] uppercase font-bold text-gray-500">
+              {{ currentEditSubItem.isService ? 'Service (BUSY Services) *' : 'Product *' }}
+            </label>
             <SearchCombobox 
               :modelValue="currentEditSubItem.productId"
               @update:modelValue="val => { currentEditSubItem.productId = val; onEditSubItemProductChange() }"
               @select="onEditSubItemProductChange"
-              :options="productOptions"
-              placeholder="Search product by SKU, name, brand..."
+              :options="currentEditSubItem.isService ? serviceProductOptions : productOptions"
+              :placeholder="currentEditSubItem.isService ? 'Search service (Freight, Pressing...)...' : 'Search product by SKU, name, brand...'"
               class="w-full"
             />
 
-            <!-- Live Stock Badge right below the product name -->
+            <!-- Live Stock Badge right below the product name (hidden for Services) -->
             <div v-if="getEditSelectedProduct(currentEditSubItem.productId)" class="mt-2 flex flex-wrap items-center gap-2">
               <span 
+                v-if="!currentEditSubItem.isService && !isServiceProduct(getEditSelectedProduct(currentEditSubItem.productId))"
                 class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border shadow-2xs transition-colors"
                 :class="[
                   Number(getEditSelectedProduct(currentEditSubItem.productId)?.stock ?? 0) <= 0 

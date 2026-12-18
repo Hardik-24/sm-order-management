@@ -2,15 +2,20 @@ import { requireAuth } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
 import { loadCustomerPins } from '~~/server/utils/customerPins'
 import { buildMultiTokenPrismaOr, rankServerItems } from '~~/server/utils/search'
+import { getRestrictedAdminCustomers } from '~~/server/utils/adminCustomers'
 
 export default defineEventHandler(async (event) => {
   await requireAuth(event)
   const query = getQuery(event)
   const search = typeof query.search === 'string' ? query.search.trim() : ''
+  const restricted = await getRestrictedAdminCustomers(event)
   
   const where: any = {}
   if (query.includeInactive !== 'true') {
     where.isActive = true
+  }
+  if (restricted && restricted.ids.length > 0) {
+    where.id = { notIn: restricted.ids }
   }
   if (search) {
     const multiTokenFilter = buildMultiTokenPrismaOr(search, (token) => [

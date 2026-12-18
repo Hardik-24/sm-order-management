@@ -44,13 +44,22 @@ export function revokeUserSessions(email: string) {
 
 export function revokeDeviceSession(deviceId: string) {
   if (deviceId) {
-    revokedDevices.add(deviceId.trim())
+    const trimmed = deviceId.trim()
+    revokedDevices.add(trimmed)
+    // Clear middleware cache on this instance immediately
+    import('~~/server/middleware/auth-revocation')
+      .then((m) => m.invalidateDeviceCache(trimmed))
+      .catch(() => {})
   }
 }
 
 export function unrevokeDeviceSession(deviceId: string) {
   if (deviceId) {
-    revokedDevices.delete(deviceId.trim())
+    const trimmed = deviceId.trim()
+    revokedDevices.delete(trimmed)
+    import('~~/server/middleware/auth-revocation')
+      .then((m) => m.invalidateDeviceCache(trimmed))
+      .catch(() => {})
   }
 }
 
@@ -77,7 +86,12 @@ export function verifyToken(token: string): SessionUser | null {
 
 /** Get the current user from the request cookie or Authorization header */
 export function getUserFromEvent(event: H3Event): SessionUser | null {
-  // 0. Check if current requesting physical device has been revoked in this worker
+  // 0. Check if middleware flagged this request as revoked via DB (device blocked/unapproved or global cutoff)
+  if (event.context?.authRevoked) {
+    return null
+  }
+
+  // 1. Check if current requesting physical device has been revoked in this worker
   const deviceId = getCookie(event, 'sm_flow_hw_device_id') || getHeader(event, 'x-device-id')
   if (deviceId && isDeviceRevoked(deviceId)) {
     return null

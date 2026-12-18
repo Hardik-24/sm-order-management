@@ -2,10 +2,12 @@ import { requireAuth } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
 import { resolveDestinationPin, loadCustomerPins } from '~~/server/utils/customerPins'
 import { buildMultiTokenPrismaOr } from '~~/server/utils/search'
+import { getRestrictedAdminCustomers } from '~~/server/utils/adminCustomers'
 
 export default defineEventHandler(async (event) => {
   const user = await requireAuth(event)
   const query = getQuery(event)
+  const restricted = await getRestrictedAdminCustomers(event)
   
   const isUnlimited = Number(query.limit) === -1 || query.limit === 'unlimited'
   const page = isUnlimited ? 1 : (Number(query.page) || 1)
@@ -26,6 +28,9 @@ export default defineEventHandler(async (event) => {
   const take = isUnlimited ? undefined : limit
 
   const andConditions: any[] = []
+  if (restricted && restricted.ids.length > 0) {
+    andConditions.push({ customerId: { notIn: restricted.ids } })
+  }
   
   if (search) {
     const multiTokenFilter = buildMultiTokenPrismaOr(search, (token) => [
@@ -61,7 +66,8 @@ export default defineEventHandler(async (event) => {
           { isApproved: false },
           { packingStatus: { status: { not: 'PACKED' } } },
           { billingStatus: { status: { not: 'GENERATED' } } },
-          { deliveryStatus: { status: { not: 'DELIVERED' } } }
+          { deliveryStatus: { status: { not: 'DELIVERED' } } },
+          { deliveryStatus: { ackReceived: false } }
         ]
       })
     } else {
@@ -94,6 +100,8 @@ export default defineEventHandler(async (event) => {
       andConditions.push({ deliveryStatus: { status: { not: 'DELIVERED' } } })
     } else if (deliveryStatus === 'WAITING') {
       andConditions.push({ deliveryStatus: { status: { in: ['WAITING', 'ASSIGNED'] } } })
+    } else if (deliveryStatus === 'PENDING_ACK') {
+      andConditions.push({ deliveryStatus: { status: 'DELIVERED', ackReceived: false } })
     } else {
       andConditions.push({ deliveryStatus: { status: deliveryStatus } })
     }
@@ -173,7 +181,7 @@ export default defineEventHandler(async (event) => {
         approvedBy: { select: { name: true } },
         billingStatus: { select: { status: true, invoiceNumber: true, invoiceDate: true, invoicePdfUrl: true } },
         packingStatus: { select: { status: true } },
-        deliveryStatus: { select: { status: true, driverName: true } },
+        deliveryStatus: { select: { status: true, driverName: true, deliveredAt: true, ackReceived: true, ackReceivedAt: true, ackReceivedBy: true, ackNotes: true } },
         parentOrder: { select: { id: true, orderNumber: true, batchCount: true } },
         batches: {
           select: {
@@ -186,7 +194,7 @@ export default defineEventHandler(async (event) => {
             totalAmount: true,
             billingStatus: { select: { status: true, invoiceNumber: true } },
             packingStatus: { select: { status: true } },
-            deliveryStatus: { select: { status: true } },
+            deliveryStatus: { select: { status: true, ackReceived: true } },
             items: {
               select: {
                 id: true,

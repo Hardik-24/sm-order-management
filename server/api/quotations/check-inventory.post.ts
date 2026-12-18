@@ -67,8 +67,10 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    // Map by lowercased SKU and clean alphanumeric SKU
-    const productMap = new Map<string, { stock: number, isActive: boolean }>()
+    // Map by lowercased SKU (preferring active products) and unambiguous clean alphanumeric SKU
+    const exactMap = new Map<string, { stock: number, isActive: boolean }>()
+    const cleanMap = new Map<string, { skuLower: string, stock: number, isActive: boolean } | 'AMBIGUOUS'>()
+
     for (const prod of dbProducts) {
       const lower = prod.sku.trim().toLowerCase()
       const clean = lower.replace(/[^a-z0-9]/g, '')
@@ -76,8 +78,32 @@ export default defineEventHandler(async (event) => {
         stock: Number(prod.stock || 0),
         isActive: prod.isActive
       }
-      productMap.set(lower, entry)
-      if (clean) productMap.set(clean, entry)
+
+      const prevExact = exactMap.get(lower)
+      if (!prevExact || (!prevExact.isActive && entry.isActive)) {
+        exactMap.set(lower, entry)
+      }
+
+      if (clean) {
+        const prevClean = cleanMap.get(clean)
+        if (!prevClean) {
+          cleanMap.set(clean, { skuLower: lower, ...entry })
+        } else if (prevClean !== 'AMBIGUOUS') {
+          if (prevClean.skuLower === lower) {
+            if (!prevClean.isActive && entry.isActive) {
+              cleanMap.set(clean, { skuLower: lower, ...entry })
+            }
+          } else if (prevClean.isActive !== entry.isActive) {
+            // Prefer the active SKU over an inactive duplicate
+            if (entry.isActive) {
+              cleanMap.set(clean, { skuLower: lower, ...entry })
+            }
+          } else {
+            // Two different SKUs with the same status collide on cleanKey — don't guess
+            cleanMap.set(clean, 'AMBIGUOUS')
+          }
+        }
+      }
     }
 
     // Build results for each requested item
@@ -89,7 +115,8 @@ export default defineEventHandler(async (event) => {
       const lowerKey = art.toLowerCase()
       const cleanKey = lowerKey.replace(/[^a-z0-9]/g, '')
 
-      const found = productMap.get(lowerKey) || (cleanKey ? productMap.get(cleanKey) : undefined)
+      const cleanMatch = cleanKey ? cleanMap.get(cleanKey) : undefined
+      const found = exactMap.get(lowerKey) || (cleanMatch && cleanMatch !== 'AMBIGUOUS' ? cleanMatch : undefined)
       if (found) {
         const inStock = found.stock >= reqQty && found.stock > 0
         const statusItem: InventoryItemStatus = {

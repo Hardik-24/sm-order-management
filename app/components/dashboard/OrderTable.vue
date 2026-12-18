@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { Search, Filter, MoreHorizontal, ChevronLeft, ChevronRight, Check, Calendar, X, ArrowRight, Clock, Package, Truck, IndianRupee, CheckCheck, Building2, User as UserIcon, AlertCircle, ChevronDown, ChevronUp, Layers, Pause, Plus } from 'lucide-vue-next'
-import { formatTime, formatCurrency, getDisplayStatus, getOverallColor, getStatusColor, formatCustomerContact } from '~~/app/lib/utils'
+import { formatDateTime, formatCurrency, getDisplayStatus, getOverallColor, getStatusColor, formatCustomerContact } from '~~/app/lib/utils'
+
+const formatDateDMY = (date: string | Date) => {
+  const d = new Date(date)
+  if (Number.isNaN(d.getTime())) return '—'
+  const day = String(d.getDate()).padStart(2, '0')
+  const month = String(d.getMonth() + 1).padStart(2, '0')
+  const year = d.getFullYear()
+  return `${day}/${month}/${year}`
+}
 import CustomSelect from '~/components/ui/CustomSelect.vue'
 import TableFilterButtons from '~/components/dashboard/TableFilterButtons.vue'
 import RowsPerPageSelect from '~/components/ui/RowsPerPageSelect.vue'
@@ -108,7 +117,7 @@ interface PipelineStep {
   label: string
   shortLabel: string
   shortName: string
-  status: 'completed' | 'in_progress' | 'waiting' | 'alert'
+  status: 'completed' | 'ack_pending' | 'in_progress' | 'waiting' | 'alert'
 }
 
 const getStepIcon = (key: string) => {
@@ -188,7 +197,7 @@ const getOrderPipeline = (order: Order): { steps: PipelineStep[], summary: strin
   const delStat = order.deliveryStatus?.status
   let delStatus: PipelineStep['status'] = 'waiting'
   if (delStat === 'DELIVERED') {
-    delStatus = 'completed'
+    delStatus = (order.deliveryStatus as any)?.ackReceived ? 'completed' : 'ack_pending'
   } else if (delStat === 'DISPATCHED' || delStat === 'ASSIGNED') {
     delStatus = 'in_progress'
   } else if (delStat === 'ON_HOLD') {
@@ -296,12 +305,17 @@ const getBatchPipeline = (batch: any) => {
 
   // 3. Delivery
   const delStat = batch.deliveryStatus?.status
-  let delStatus: 'completed' | 'in_progress' | 'paused' | 'waiting' = 'waiting'
+  let delStatus: 'completed' | 'ack_pending' | 'in_progress' | 'paused' | 'waiting' = 'waiting'
   let delText = 'Waiting'
 
   if (delStat === 'DELIVERED') {
-    delStatus = 'completed'
-    delText = 'Delivered'
+    if ((batch.deliveryStatus as any)?.ackReceived) {
+      delStatus = 'completed'
+      delText = 'Ack Received'
+    } else {
+      delStatus = 'ack_pending'
+      delText = 'Ack Pending'
+    }
   } else if (delStat === 'DISPATCHED' || delStat === 'ASSIGNED') {
     delStatus = 'in_progress'
     delText = 'Out for Delivery'
@@ -491,7 +505,7 @@ const getItemsTotalQuantity = (order: Order) => {
                   </span>
                 </div>
                 <p class="text-[11px] text-gray-400 mt-0.5 tabular-nums">
-                  {{ formatTime(order.createdAt) }}
+                  {{ formatDateTime(order.createdAt) }}
                 </p>
               </td>
 
@@ -588,11 +602,12 @@ const getItemsTotalQuantity = (order: Order) => {
                         class="relative flex items-center justify-center w-6 h-6 rounded-full text-xs shrink-0 transition-all shadow-xs"
                         :class="[
                           step.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border border-emerald-400' :
+                          step.status === 'ack_pending' ? 'bg-purple-50 text-purple-700 border border-purple-400' :
                           step.status === 'in_progress' ? 'bg-blue-50 text-blue-700 border border-blue-400 animate-pulse ring-2 ring-blue-400/20' :
                           step.status === 'alert' ? 'bg-rose-50 text-rose-700 border border-rose-400' :
                           'bg-gray-50 text-gray-400 border border-gray-200/90 opacity-60'
                         ]"
-                        :title="step.label + ': ' + (step.status === 'completed' ? 'Completed' : step.status === 'in_progress' ? 'In Progress' : step.status === 'alert' ? 'Action Needed' : 'Waiting')"
+                        :title="step.label + ': ' + (step.status === 'completed' ? 'Completed' : step.status === 'ack_pending' ? 'Delivered (Ack Pending)' : step.status === 'in_progress' ? 'In Progress' : step.status === 'alert' ? 'Action Needed' : 'Waiting')"
                       >
                         <!-- Exact Icon from Sidebar Menu -->
                         <component 
@@ -617,6 +632,7 @@ const getItemsTotalQuantity = (order: Order) => {
                         class="text-[9px] font-semibold mt-1 tracking-tight"
                         :class="[
                           step.status === 'completed' ? 'text-emerald-700' :
+                          step.status === 'ack_pending' ? 'text-purple-700 font-bold' :
                           step.status === 'in_progress' ? 'text-blue-700 font-bold' :
                           step.status === 'alert' ? 'text-rose-600 font-bold' :
                           'text-gray-400'
@@ -736,6 +752,7 @@ const getItemsTotalQuantity = (order: Order) => {
                               class="relative flex items-center justify-center w-6 h-6 rounded-full text-xs shrink-0 transition-all shadow-2xs"
                               :class="[
                                 step.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border border-emerald-500' :
+                                step.status === 'ack_pending' ? 'bg-purple-50 text-purple-700 border border-purple-500' :
                                 step.status === 'in_progress' ? 'bg-blue-50 text-blue-700 border border-blue-400 animate-pulse ring-2 ring-blue-400/20' :
                                 step.status === 'paused' ? 'bg-amber-50 text-amber-700 border border-amber-400' :
                                 'bg-gray-50 text-gray-400 border border-gray-200/90 opacity-60'
@@ -898,7 +915,7 @@ const getItemsTotalQuantity = (order: Order) => {
               {{ formatCustomerContact(order.customer) !== '—' ? formatCustomerContact(order.customer) : (order.customer?.city || '') }}
             </span>
             <div class="flex items-center gap-1.5 shrink-0 text-gray-400 tabular-nums">
-              <span class="text-gray-500 font-medium">{{ formatTime(order.createdAt) }}</span>
+              <span class="text-gray-500 font-medium">{{ formatDateDMY(order.createdAt) }}</span>
               <span class="text-gray-300">•</span>
               <span class="text-gray-600 font-semibold">{{ order.items?.length || 0 }} {{ (order.items?.length === 1) ? 'item' : 'items' }}</span>
             </div>
@@ -935,6 +952,7 @@ const getItemsTotalQuantity = (order: Order) => {
                   class="flex items-center justify-center w-6 h-6 rounded-full text-xs shrink-0 transition-all shadow-2xs"
                   :class="[
                     step.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border border-emerald-400' :
+                    step.status === 'ack_pending' ? 'bg-purple-50 text-purple-700 border border-purple-400' :
                     step.status === 'in_progress' ? 'bg-blue-50 text-blue-700 border border-blue-400 animate-pulse ring-2 ring-blue-400/20' :
                     step.status === 'alert' ? 'bg-rose-50 text-rose-700 border border-rose-400' :
                     'bg-gray-50 text-gray-400 border border-gray-200/90 opacity-60'
@@ -999,6 +1017,7 @@ const getItemsTotalQuantity = (order: Order) => {
                       class="flex items-center justify-center w-5 h-5 rounded-full text-xs"
                       :class="[
                         step.status === 'completed' ? 'bg-emerald-100 text-emerald-800' :
+                        step.status === 'ack_pending' ? 'bg-purple-100 text-purple-800' :
                         step.status === 'in_progress' ? 'bg-blue-100 text-blue-800' :
                         step.status === 'paused' ? 'bg-amber-100 text-amber-800' :
                         'bg-gray-100 text-gray-400 opacity-60'
@@ -1010,7 +1029,7 @@ const getItemsTotalQuantity = (order: Order) => {
                     </div>
                     <span 
                       class="text-[10px] font-semibold" 
-                      :class="step.status === 'completed' ? 'text-emerald-700 font-bold' : (step.status === 'paused' ? 'text-amber-700 font-bold' : 'text-gray-500')"
+                      :class="step.status === 'completed' ? 'text-emerald-700 font-bold' : (step.status === 'ack_pending' ? 'text-purple-700 font-bold' : (step.status === 'paused' ? 'text-amber-700 font-bold' : 'text-gray-500'))"
                     >
                       {{ step.statusText }}
                     </span>

@@ -53,8 +53,32 @@ export function getClientIp(event: H3Event): string {
   return event.node.req.socket.remoteAddress || '127.0.0.1'
 }
 
+function applyRateLimitResult(
+  event: H3Event,
+  options: RateLimitOptions,
+  count: number,
+  resetSeconds: number
+) {
+  const remaining = Math.max(0, options.max - count)
+
+  setHeader(event, 'X-RateLimit-Limit', options.max.toString())
+  setHeader(event, 'X-RateLimit-Remaining', remaining.toString())
+  setHeader(event, 'X-RateLimit-Reset', resetSeconds.toString())
+
+  if (count > options.max) {
+    setHeader(event, 'Retry-After', resetSeconds.toString())
+    throw createError({
+      statusCode: 429,
+      statusMessage: 'Too Many Requests',
+      data: {
+        message: options.message || `Too many requests. Please try again in ${resetSeconds} seconds.`
+      }
+    })
+  }
+}
+
 /**
- * Enforces a rate limit.
+ * Enforces a rate limit using in-memory storage.
  * Throws a 429 Too Many Requests error if the limit is exceeded.
  */
 export function enforceRateLimit(event: H3Event, options: RateLimitOptions) {
@@ -73,22 +97,62 @@ export function enforceRateLimit(event: H3Event, options: RateLimitOptions) {
     record.count++
   }
 
-  const remaining = Math.max(0, options.max - record.count)
-  const resetSeconds = Math.ceil((record.resetAt - now) / 1000)
+  const resetSeconds = Math.max(1, Math.ceil((record.resetAt - now) / 1000))
+  applyRateLimitResult(event, options, record.count, resetSeconds)
+}
 
-  // Set standard rate limit headers
-  setHeader(event, 'X-RateLimit-Limit', options.max.toString())
-  setHeader(event, 'X-RateLimit-Remaining', remaining.toString())
-  setHeader(event, 'X-RateLimit-Reset', resetSeconds.toString())
+/**
+ * Serverless-ready rate limiter.
+ * Uses Upstash Redis REST API when UPSTASH_REDIS_REST_URL & UPSTASH_REDIS_REST_TOKEN
+ * are configured, and falls back to the in-memory limiter otherwise.
+ */
+export async function enforceRateLimitAsync(event: H3Event, options: RateLimitOptions) {
+  const redisUrl = process.env.UPSTASH_REDIS_REST_URL
+  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN
 
-  if (record.count > options.max) {
-    setHeader(event, 'Retry-After', resetSeconds.toString())
-    throw createError({
-      statusCode: 429,
-      statusMessage: 'Too Many Requests',
-      data: {
-        message: options.message || `Too many requests. Please try again in ${resetSeconds} seconds.`
-      }
+  if (!redisUrl || !redisToken) {
+    enforceRateLimit(event, options)
+    return
+  }
+
+  const ip = getClientIp(event)
+  const namespace = options.namespace || 'global'
+  const key = `rl:${namespace}:${ip}`
+
+  try {
+    const res = await fetch(`${redisUrl.replace(/\/$/, '')}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${redisToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify([
+        ['INCR', key],
+        ['TTL', key]
+      ])
     })
+
+    if (!res.ok) {
+      enforceRateLimit(event, options)
+      return
+    }
+
+    const data = (await res.json()) as Array<{ result?: number }>
+    const count = Number(data?.[0]?.result ?? 1)
+    let ttl = Number(data?.[1]?.result ?? -1)
+
+    if (ttl < 0) {
+      await fetch(`${redisUrl.replace(/\/$/, '')}/expire/${encodeURIComponent(key)}/${options.windowSeconds}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${redisToken}` }
+      }).catch(() => {})
+      ttl = options.windowSeconds
+    }
+
+    applyRateLimitResult(event, options, count, Math.max(1, ttl))
+  } catch (err: any) {
+    // Re-throw 429 rate-limit errors, but fall back to in-memory on Redis network issues
+    if (err?.statusCode === 429) throw err
+    enforceRateLimit(event, options)
   }
 }

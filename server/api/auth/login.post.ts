@@ -1,12 +1,12 @@
 // POST /api/auth/login - Authenticate user with email/password
 import prisma from '~~/server/utils/prisma'
 import { verifyPassword, createToken } from '~~/server/utils/auth'
-import { enforceRateLimit } from '~~/server/utils/rateLimit'
+import { enforceRateLimitAsync } from '~~/server/utils/rateLimit'
 import { validateAndTrackDevice } from '~~/server/utils/deviceSecurity'
 
 export default defineEventHandler(async (event) => {
   // 1. Rate Limiting: Max 12 login attempts per 10 minutes per IP
-  enforceRateLimit(event, {
+  await enforceRateLimitAsync(event, {
     max: 12,
     windowSeconds: 600,
     namespace: 'auth_login',

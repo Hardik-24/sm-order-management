@@ -4,10 +4,12 @@ import { sendPushNotification } from '~~/server/utils/firebaseAdmin'
 import { isNotificationEnabled } from '~~/server/utils/notificationSettings'
 import { generateSequentialOrderNumber } from '~~/server/utils/seriesNumber'
 import { broadcastRealtimeEvent } from '~~/server/utils/realtimeBroadcast'
+import { getRestrictedAdminCustomers } from '~~/server/utils/adminCustomers'
 
 export default defineEventHandler(async (event) => {
   const user = await getUserFromEvent(event)
   await requireRole(event, ['ADMIN', 'SUPERVISOR', 'SALES'])
+  const restricted = await getRestrictedAdminCustomers(event)
   
   const body = await readBody(event)
   if (!body) {
@@ -19,13 +21,41 @@ export default defineEventHandler(async (event) => {
     deliveryAddress, 
     deliveryAddressId,
     paymentTerms = 'IMMEDIATE', 
+    poNumber,
+    requiredDeliveryDate,
     notes, 
     isUrgent = false,
     vehicleMode = 'OUR_FLEET',
     items,
     isCustomCustomer,
-    customCustomer
+    customCustomer,
+    salesPersonId: requestedSalesPersonId
   } = body
+
+  if (customerId && restricted && restricted.ids.includes(String(customerId))) {
+    throw createError({ statusCode: 403, message: 'You do not have permission to create orders for Admin-managed customers.' })
+  }
+
+  // Allow ADMIN and SUPERVISOR to create an order on behalf of another active salesperson
+  let resolvedSalesPersonId = user!.id
+  let resolvedSalesPersonName = user!.name
+  if (
+    requestedSalesPersonId &&
+    typeof requestedSalesPersonId === 'string' &&
+    requestedSalesPersonId.trim() !== '' &&
+    requestedSalesPersonId.trim() !== user!.id &&
+    (user!.role === 'ADMIN' || user!.role === 'SUPERVISOR')
+  ) {
+    const targetSalesPerson = await prisma.user.findUnique({
+      where: { id: requestedSalesPersonId.trim() },
+      select: { id: true, name: true, isActive: true }
+    })
+    if (!targetSalesPerson || !targetSalesPerson.isActive) {
+      throw createError({ statusCode: 400, message: 'Selected salesperson not found or inactive' })
+    }
+    resolvedSalesPersonId = targetSalesPerson.id
+    resolvedSalesPersonName = targetSalesPerson.name
+  }
 
   let resolvedDeliveryAddress = deliveryAddress
   if (deliveryAddressId && (!resolvedDeliveryAddress || resolvedDeliveryAddress.trim() === '')) {
@@ -216,13 +246,17 @@ export default defineEventHandler(async (event) => {
         data: {
           orderNumber,
           customerId: resolvedCustomerId,
-          salesPersonId: user.id,
+          salesPersonId: resolvedSalesPersonId,
           deliveryAddress: resolvedDeliveryAddress,
           deliveryAddressId: deliveryAddressId || null,
           vehicleMode: (vehicleMode === 'PARTY_VEHICLE' || vehicleMode === 'THIRD_PARTY') ? vehicleMode : 'OUR_FLEET',
           isUrgent: Boolean(isUrgent),
           isApproved: false,
           paymentTerms: paymentTerms || 'IMMEDIATE',
+          poNumber: poNumber && String(poNumber).trim() ? String(poNumber).trim() : null,
+          requiredDeliveryDate: requiredDeliveryDate && !Number.isNaN(new Date(`${String(requiredDeliveryDate).trim()}T00:00:00.000Z`).getTime())
+            ? new Date(`${String(requiredDeliveryDate).trim()}T00:00:00.000Z`)
+            : null,
           notes,
           totalAmount,
           overallStatus: 'CONFIRMED',
@@ -233,8 +267,10 @@ export default defineEventHandler(async (event) => {
           timeline: {
             create: {
               action: 'Order Created',
-              description: `Order ${orderNumber} created by ${user.name} (${vehicleMode === 'PARTY_VEHICLE' ? 'Party Vehicle Pickup' : (vehicleMode === 'THIRD_PARTY' ? 'Third Party Transport (Porter/Rapido)' : 'Our Fleet Delivery')})`,
-              performedById: user.id
+              description: resolvedSalesPersonId !== user!.id
+                ? `Order ${orderNumber} created by ${user!.name} on behalf of ${resolvedSalesPersonName} (${vehicleMode === 'PARTY_VEHICLE' ? 'Party Vehicle Pickup' : (vehicleMode === 'THIRD_PARTY' ? 'Third Party Transport (Porter/Rapido)' : 'Our Fleet Delivery')})`
+                : `Order ${orderNumber} created by ${user!.name} (${vehicleMode === 'PARTY_VEHICLE' ? 'Party Vehicle Pickup' : (vehicleMode === 'THIRD_PARTY' ? 'Third Party Transport (Porter/Rapido)' : 'Our Fleet Delivery')})`,
+              performedById: user!.id
             }
           }
         },

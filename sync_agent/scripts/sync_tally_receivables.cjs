@@ -607,6 +607,7 @@ async function getActiveCompany() {
 async function syncTally() {
   console.log('====================================================');
   console.log('  TALLY PRIME 360° FINANCIAL SYNC (DEBTORS + CREDITORS)');
+  console.log('  [Script v2.1 - Diff-Sync + Low-RAM]');
   console.log('====================================================');
   console.log(`Connecting to Tally Prime at http://${TALLY_HOST}:${TALLY_PORT} ...`);
   const t0 = Date.now();
@@ -881,7 +882,14 @@ function attachLedgerTransactions(partiesList, allVouchers, isCreditor = false) 
                narration = EXCLUDED.narration,
                total_amount = EXCLUDED.total_amount,
                ledger_entries = EXCLUDED.ledger_entries,
-               updated_at = NOW()`,
+               updated_at = NOW()
+             WHERE tally_vouchers.voucher_date IS DISTINCT FROM EXCLUDED.voucher_date
+                OR tally_vouchers.reference IS DISTINCT FROM EXCLUDED.reference
+                OR tally_vouchers.reference_date IS DISTINCT FROM EXCLUDED.reference_date
+                OR tally_vouchers.party_ledger_name IS DISTINCT FROM EXCLUDED.party_ledger_name
+                OR tally_vouchers.narration IS DISTINCT FROM EXCLUDED.narration
+                OR tally_vouchers.total_amount IS DISTINCT FROM EXCLUDED.total_amount
+                OR tally_vouchers.ledger_entries IS DISTINCT FROM EXCLUDED.ledger_entries`,
             JSON.stringify(batch)
           );
         }
@@ -1027,7 +1035,7 @@ function attachLedgerTransactions(partiesList, allVouchers, isCreditor = false) 
     }
 
     console.log(`\n====================================================`);
-    console.log(`  ALL TALLY FINANCIALS SYNCED SUCCESSFULLY in ${Date.now() - t0}ms`);
+    console.log(`  ALL TALLY FINANCIALS SYNCED SUCCESSFULLY in ${Date.now() - t0}ms [Script v2.1]`);
     console.log(`====================================================`);
   } catch (err) {
     console.error('SYNC ERROR:', err.message);

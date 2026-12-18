@@ -446,7 +446,7 @@
                               <td class="py-2 px-1 text-center font-black text-[10px] text-gray-800 uppercase">{{ it.brand }}</td>
                               <td
                                 class="py-2 px-1 text-center font-black tabular-nums"
-                                :class="isItemInStock(it) ? 'bg-[#e6f4ea] text-[#137333]' : 'bg-[#fff3e0] text-[#d9480f]'"
+                                :class="getSlipQtyClass(it)"
                               >
                                 {{ it.quantity }}
                               </td>
@@ -461,12 +461,17 @@
                       </div>
 
                       <!-- Legend -->
-                      <div class="flex items-center gap-4 text-[10px] px-3.5 py-2 bg-slate-50 rounded-lg border border-slate-200">
+                      <div class="flex items-center flex-wrap gap-4 text-[10px] px-3.5 py-2 bg-slate-50 rounded-lg border border-slate-200">
                         <span class="font-bold uppercase tracking-wider text-gray-500">Availability:</span>
                         <div class="flex items-center gap-1.5">
                           <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
                           <strong class="font-black text-gray-900">In Stock</strong>
                           <span class="text-gray-500 font-medium">(Ready to dispatch)</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                          <span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span>
+                          <strong class="font-black text-gray-900">Partial Stock</strong>
+                          <span class="text-gray-500 font-medium">(Limited qty ready)</span>
                         </div>
                         <div class="flex items-center gap-1.5">
                           <span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
@@ -1051,11 +1056,19 @@
                     <!-- Qty with DB Inventory status styling -->
                     <td
                       class="py-2.5 px-2 text-center transition-colors border-x"
-                      :class="isItemInStock(row) ? 'bg-emerald-50/70 border-emerald-200' : 'bg-amber-50/70 border-amber-200'"
+                      :class="getItemStockState(row) === 'IN_STOCK'
+                        ? 'bg-emerald-50/70 border-emerald-200'
+                        : getItemStockState(row) === 'PARTIAL_STOCK'
+                          ? 'bg-blue-50/70 border-blue-200'
+                          : 'bg-amber-50/70 border-amber-200'"
                     >
                       <div
                         class="inline-flex items-center border rounded-lg overflow-hidden shadow-2xs transition-colors"
-                        :class="isItemInStock(row) ? 'border-emerald-500 bg-white text-emerald-950' : 'border-amber-400 bg-white text-amber-950'"
+                        :class="getItemStockState(row) === 'IN_STOCK'
+                          ? 'border-emerald-500 bg-white text-emerald-950'
+                          : getItemStockState(row) === 'PARTIAL_STOCK'
+                            ? 'border-blue-500 bg-white text-blue-950'
+                            : 'border-amber-400 bg-white text-amber-950'"
                       >
                         <button
                           type="button"
@@ -1070,7 +1083,11 @@
                           type="number"
                           min="1"
                           class="w-10 text-center font-black text-xs py-0.5 focus:outline-none bg-transparent"
-                          :class="isItemInStock(row) ? 'text-emerald-800' : 'text-amber-800'"
+                          :class="getItemStockState(row) === 'IN_STOCK'
+                            ? 'text-emerald-800'
+                            : getItemStockState(row) === 'PARTIAL_STOCK'
+                              ? 'text-blue-800'
+                              : 'text-amber-800'"
                         />
                         <button
                           type="button"
@@ -1088,14 +1105,20 @@
                           tabindex="-1"
                           @click.stop="requestToggleStock(row)"
                           class="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-lg text-[9px] font-bold transition-all cursor-pointer border shadow-2xs group select-none max-w-full text-center flex-wrap leading-tight"
-                          :class="isItemInStock(row) 
-                            ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border-emerald-300' 
-                            : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'"
+                          :class="getItemStockState(row) === 'IN_STOCK'
+                            ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border-emerald-300'
+                            : getItemStockState(row) === 'PARTIAL_STOCK'
+                              ? 'bg-blue-100 hover:bg-blue-200 text-blue-900 border-blue-300'
+                              : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'"
                           :title="getStockBadgeTitle(row)"
                         >
                           <span
                             class="w-1.5 h-1.5 rounded-full shrink-0"
-                            :class="isItemInStock(row) ? 'bg-emerald-600' : 'bg-amber-500'"
+                            :class="getItemStockState(row) === 'IN_STOCK'
+                              ? 'bg-emerald-600'
+                              : getItemStockState(row) === 'PARTIAL_STOCK'
+                                ? 'bg-blue-600'
+                                : 'bg-amber-500'"
                           ></span>
                           <span class="whitespace-normal break-words leading-tight text-center">
                             <span>{{ getStockBadgeLabel(row) }}</span>
@@ -1215,6 +1238,11 @@
                     <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-200 inline-block"></span>
                     <span class="font-bold text-gray-800 text-[11px]">In Stock</span>
                     <span class="text-gray-500 text-[11px]">(Ready to dispatch)</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-blue-200 inline-block"></span>
+                    <span class="font-bold text-gray-800 text-[11px]">Partial Stock</span>
+                    <span class="text-gray-500 text-[11px]">(Limited qty ready)</span>
                   </div>
                   <div class="flex items-center gap-1.5">
                     <span class="w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-amber-200 inline-block"></span>
@@ -1528,7 +1556,7 @@
               <td class="py-2 px-1 text-center font-black text-[10px] text-gray-800 uppercase">{{ item.brand }}</td>
               <td
                 class="py-2 px-1 text-center font-black text-[11px] tabular-nums"
-                :class="isItemInStock(item) ? 'bg-[#e6f4ea] text-[#137333]' : 'bg-[#fff3e0] text-[#d9480f]'"
+                :class="getSlipQtyClass(item)"
               >
                 {{ item.quantity }}
               </td>
@@ -1546,12 +1574,17 @@
         </table>
 
         <!-- Availability Legend -->
-        <div class="flex items-center gap-4 text-[10px] px-3.5 py-2 bg-slate-50 rounded-lg border border-slate-200/90 mb-5">
+        <div class="flex items-center flex-wrap gap-4 text-[10px] px-3.5 py-2 bg-slate-50 rounded-lg border border-slate-200/90 mb-5">
           <span class="font-bold uppercase tracking-wider text-gray-500">Availability:</span>
           <div class="flex items-center gap-1.5">
             <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
             <strong class="font-black text-gray-900">In Stock</strong>
             <span class="text-gray-500 font-medium">(Ready to dispatch)</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span>
+            <strong class="font-black text-gray-900">Partial Stock</strong>
+            <span class="text-gray-500 font-medium">(Limited qty ready)</span>
           </div>
           <div class="flex items-center gap-1.5">
             <span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
@@ -3020,15 +3053,35 @@ const getItemInventoryStatus = (item: QuoteRow): InventoryItemStatus => {
   }
 }
 
-const isItemInStock = (item: QuoteRow): boolean => {
+type StockVisualState = 'IN_STOCK' | 'PARTIAL_STOCK' | 'AGAINST_ORDER'
+
+const getItemStockState = (item: QuoteRow): StockVisualState => {
   if (item.manualStockOverride !== undefined && item.manualStockOverride !== null) {
-    return Boolean(item.manualStockOverride)
+    return item.manualStockOverride ? 'IN_STOCK' : 'AGAINST_ORDER'
   }
-  return getItemInventoryStatus(item).inStock
+  const inv = getItemInventoryStatus(item)
+  const reqQty = Number(item.quantity) || 1
+  if (inv.stock >= reqQty && inv.stock > 0) return 'IN_STOCK'
+  if (inv.stock > 0 && inv.stock < reqQty) return 'PARTIAL_STOCK'
+  return 'AGAINST_ORDER'
+}
+
+const getSlipQtyClass = (item: QuoteRow): string => {
+  const state = getItemStockState(item)
+  if (state === 'IN_STOCK') return 'bg-[#e6f4ea] text-[#137333]'
+  if (state === 'PARTIAL_STOCK') return 'bg-[#e8f0fe] text-[#1967d2]'
+  return 'bg-[#fff3e0] text-[#d9480f]'
+}
+
+const isItemInStock = (item: QuoteRow): boolean => {
+  return getItemStockState(item) === 'IN_STOCK'
 }
 
 const getStockBadgeLabel = (row: QuoteRow): string => {
-  return isItemInStock(row) ? 'In Stock' : 'Against Order'
+  const state = getItemStockState(row)
+  if (state === 'IN_STOCK') return 'In Stock'
+  if (state === 'PARTIAL_STOCK') return 'Partial Stock'
+  return 'Against Order'
 }
 
 const getStockBadgeTitle = (row: QuoteRow): string => {

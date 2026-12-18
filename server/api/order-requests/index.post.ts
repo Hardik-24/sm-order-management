@@ -1,12 +1,13 @@
 import { defineEventHandler, readBody, createError } from 'h3'
 import { prisma } from '~~/server/utils/prisma'
-import { enforceRateLimit } from '~~/server/utils/rateLimit'
+import { enforceRateLimitAsync } from '~~/server/utils/rateLimit'
 import { sendPushNotification } from '~~/server/utils/firebaseAdmin'
 import { isNotificationEnabled } from '~~/server/utils/notificationSettings'
 import { broadcastRealtimeEvent } from '~~/server/utils/realtimeBroadcast'
+import { getYearMonthCode } from '~~/server/utils/seriesNumber'
 
 export default defineEventHandler(async (event) => {
-  enforceRateLimit(event, {
+  await enforceRateLimitAsync(event, {
     max: 20,
     windowSeconds: 1800,
     namespace: 'order_request_submit',
@@ -101,15 +102,16 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Auto-generate sequential requestNumber (REQ-YYYY-NNNN)
-  const year = new Date().getFullYear()
+  // Auto-generate sequential requestNumber (REQ-YYMM-NNNN)
+  const yymm = getYearMonthCode()
+  const reqPrefix = `REQ-${yymm}-`
   let requestNumber = ''
   let attempts = 0
 
   while (!requestNumber && attempts < 5) {
     attempts++
     const latestRequest = await prisma.orderRequest.findFirst({
-      where: { requestNumber: { startsWith: `REQ-${year}-` } },
+      where: { requestNumber: { startsWith: reqPrefix } },
       orderBy: { requestNumber: 'desc' },
       select: { requestNumber: true }
     })
@@ -118,11 +120,12 @@ export default defineEventHandler(async (event) => {
     if (latestRequest?.requestNumber) {
       const parts = latestRequest.requestNumber.split('-')
       if (parts.length === 3) {
-        nextSeq = parseInt(parts[2], 10) + 1
+        const parsed = parseInt(parts[2], 10)
+        if (!Number.isNaN(parsed) && parsed >= 1) nextSeq = parsed + 1
       }
     }
 
-    const candidate = `REQ-${year}-${String(nextSeq).padStart(4, '0')}`
+    const candidate = `${reqPrefix}${String(nextSeq).padStart(4, '0')}`
     const existing = await prisma.orderRequest.findUnique({
       where: { requestNumber: candidate },
       select: { id: true }
@@ -134,7 +137,7 @@ export default defineEventHandler(async (event) => {
   }
 
   if (!requestNumber) {
-    requestNumber = `REQ-${year}-${Date.now().toString().slice(-4)}`
+    requestNumber = `${reqPrefix}${Date.now().toString().slice(-4)}`
   }
 
   const couponCode = body.couponCode ? String(body.couponCode).trim() : null

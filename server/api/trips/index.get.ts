@@ -53,6 +53,12 @@ export default defineEventHandler(async (event) => {
               totalAmount: true,
               overallStatus: true,
               deliveryStatus: true,
+              billingStatus: {
+                select: {
+                  invoiceNumber: true,
+                  status: true
+                }
+              },
               customer: {
                 select: {
                   id: true,

@@ -2,9 +2,11 @@ import { defineEventHandler, getQuery } from 'h3'
 import { getPrisma, resetPrisma } from '~~/server/utils/prisma'
 import { requireAuth } from '~~/server/utils/auth'
 import { buildMultiTokenPrismaOr } from '~~/server/utils/search'
+import { getRestrictedAdminCustomers } from '~~/server/utils/adminCustomers'
 
 export default defineEventHandler(async (event) => {
   const user = await requireAuth(event)
+  const restricted = await getRestrictedAdminCustomers(event)
 
   const query = getQuery(event)
   const search = String(query.search || '').trim()
@@ -96,7 +98,7 @@ export default defineEventHandler(async (event) => {
 
     const whereClause: any = andConditions.length > 0 ? { AND: andConditions } : {}
 
-    const [quotations, totalCount] = await Promise.all([
+    const [rawQuotations, rawTotalCount] = await Promise.all([
       prismaClient.quotation.findMany({
         where: whereClause,
         orderBy: { createdAt: 'desc' },
@@ -104,6 +106,12 @@ export default defineEventHandler(async (event) => {
       }),
       prismaClient.quotation.count({ where: whereClause })
     ])
+
+    const quotations = restricted && restricted.namesLower.size > 0
+      ? rawQuotations.filter(q => !restricted.namesLower.has(String(q.customerName || '').trim().toLowerCase()))
+      : rawQuotations
+    const removedCount = rawQuotations.length - quotations.length
+    const totalCount = Math.max(0, rawTotalCount - removedCount)
 
     return { quotations, totalCount }
   }

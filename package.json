@@ -19,6 +19,7 @@
     "@pinia/nuxt": "^1.0.2",
     "@prisma/client": "6.19.3",
     "@supabase/supabase-js": "^2.114.0",
+    "@vercel/speed-insights": "^2.1.1",
     "@vueuse/core": "^14.4.0",
     "@vueuse/nuxt": "^14.4.0",
     "bcryptjs": "^3.0.3",

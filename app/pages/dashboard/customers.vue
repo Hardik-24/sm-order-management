@@ -3,11 +3,11 @@
     <!-- Header -->
     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
       <div>
-        <h2 class="text-2xl font-bold text-[#1a1a1a]">Customers</h2>
-        <p class="text-sm text-gray-500 mt-1">Manage customer codes, privilege tiers, account managers, and delivery addresses</p>
+        <h2 class="text-2xl font-bold text-[#1a1a1a]">Parties</h2>
+        <p class="text-sm text-gray-500 mt-1">Manage customers, account managers, delivery addresses, and suppliers</p>
       </div>
       <button 
-        v-if="user?.role === 'ADMIN'"
+        v-if="user?.role === 'ADMIN' && activePartyTab === 'CUSTOMERS'"
         @click="openModal()"
         class="flex items-center gap-2 bg-[#1b3b5f] text-white px-4 py-2 rounded-lg hover:bg-[#132c49] transition-colors shadow-sm"
       >
@@ -16,6 +16,35 @@
       </button>
     </div>
 
+    <!-- Top Tabs: Customers & Suppliers (Suppliers Admin-Only) -->
+    <div v-if="user?.role === 'ADMIN'" class="flex items-center gap-2 bg-gray-100 p-1 rounded-xl w-fit">
+      <button
+        type="button"
+        @click="activePartyTab = 'CUSTOMERS'"
+        class="px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer"
+        :class="activePartyTab === 'CUSTOMERS' ? 'bg-white text-[#1b3b5f] shadow-xs' : 'text-gray-600 hover:text-gray-900'"
+      >
+        <User class="w-4 h-4" />
+        <span>Customers</span>
+        <span class="px-2 py-0.5 rounded-full text-[10px] bg-[#1b3b5f]/10 text-[#1b3b5f] font-extrabold">
+          {{ filteredCustomers.length }}
+        </span>
+      </button>
+      <button
+        type="button"
+        @click="activePartyTab = 'SUPPLIERS'; loadSuppliers()"
+        class="px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer"
+        :class="activePartyTab === 'SUPPLIERS' ? 'bg-white text-[#1b3b5f] shadow-xs' : 'text-gray-600 hover:text-gray-900'"
+      >
+        <Building2 class="w-4 h-4" />
+        <span>Suppliers</span>
+        <span v-if="suppliersLoaded" class="px-2 py-0.5 rounded-full text-[10px] bg-indigo-100 text-indigo-800 font-extrabold">
+          {{ filteredSuppliers.length }}
+        </span>
+      </button>
+    </div>
+
+    <template v-if="activePartyTab === 'CUSTOMERS'">
     <!-- Filters & Search Toolbar -->
     <div class="bg-white p-4 rounded-xl border border-[#e5e2dc] shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
       <div class="relative w-full sm:max-w-md">
@@ -352,6 +381,237 @@
         </div>
       </div>
     </div>
+    </template>
+
+    <!-- SUPPLIERS TAB (ADMIN ONLY) -->
+    <template v-else-if="activePartyTab === 'SUPPLIERS' && user?.role === 'ADMIN'">
+      <div class="bg-white p-4 rounded-xl border border-[#e5e2dc] shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+        <div class="relative w-full sm:max-w-md">
+          <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+            <Search class="h-4 w-4 text-gray-400" />
+          </div>
+          <input
+            v-model="supplierSearchQuery"
+            type="text"
+            placeholder="Search supplier by name, phone, GSTIN, state..."
+            class="block w-full pl-10 pr-9 py-2 border border-gray-300 rounded-lg text-sm bg-white placeholder:text-gray-400 text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#1b3b5f]/20 focus:border-[#1b3b5f] transition-all shadow-sm"
+          />
+          <button
+            v-if="supplierSearchQuery"
+            @click="supplierSearchQuery = ''"
+            class="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 transition-colors"
+          >
+            <X class="h-4 w-4" />
+          </button>
+        </div>
+        <div class="text-xs text-gray-500">
+          Total Suppliers: <span class="font-bold text-gray-900">{{ filteredSuppliers.length }}</span>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-[#e5e2dc] shadow-sm overflow-hidden relative">
+        <LoadingTopBar :loading="suppliersLoading" />
+
+        <div v-if="suppliersLoading && suppliersList.length === 0" class="py-12 text-center text-xs text-gray-500">
+          Loading suppliers from BUSY...
+        </div>
+
+        <div v-else-if="filteredSuppliers.length === 0" class="py-12 text-center text-xs text-gray-500">
+          No suppliers found matching your search.
+        </div>
+
+        <template v-else>
+          <!-- Desktop Suppliers Table (Matching Customers Table Sizing, Font & Address Pill) -->
+          <div class="hidden md:block overflow-x-auto">
+            <table class="w-full text-left border-collapse table-fixed">
+              <thead>
+                <tr class="bg-gray-50 border-b border-gray-200">
+                  <th class="pl-5 pr-4 py-3.5 text-[10px] font-bold text-gray-500 uppercase tracking-widest w-[36%]">Supplier Name</th>
+                  <th class="px-4 py-3.5 text-[10px] font-bold text-gray-500 uppercase tracking-widest w-[18%]">Phone</th>
+                  <th class="px-4 py-3.5 text-[10px] font-bold text-gray-500 uppercase tracking-widest w-[32%]">Address</th>
+                  <th class="pl-2 pr-8 md:pr-10 py-3.5 text-[10px] font-bold text-gray-500 uppercase tracking-widest w-[14%] text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-200 text-sm">
+                <tr
+                  v-for="s in filteredSuppliers"
+                  :key="s.id"
+                  @click="selectedSupplier = s; isSupplierDetailOpen = true"
+                  class="hover:bg-[#1b3b5f]/5 cursor-pointer transition-colors group"
+                >
+                  <td class="pl-5 pr-4 py-3.5 md:py-4 font-medium text-[#1a1a1a] group-hover:text-[#1b3b5f] transition-colors overflow-hidden">
+                    <span class="text-xs md:text-sm font-semibold leading-tight truncate block" :title="s.name">
+                      {{ s.name }}
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 md:py-4 text-gray-700 overflow-hidden">
+                    <span
+                      class="font-mono text-[11px] leading-tight block truncate whitespace-nowrap"
+                      :class="getMainPhone(s.phone) === 'NA' ? 'text-gray-400 font-sans text-xs font-medium' : 'text-gray-900'"
+                      :title="getMainPhone(s.phone)"
+                    >
+                      {{ getMainPhone(s.phone) }}
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 md:py-4 overflow-hidden">
+                    <div
+                      v-if="s.address || s.city || s.pincode"
+                      class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border bg-gray-50 border-gray-200 text-gray-700 text-xs shadow-2xs max-w-full"
+                      :title="[s.address, s.pincode].filter(Boolean).join(' - ')"
+                    >
+                      <span class="font-bold text-[10px] truncate">
+                        {{ s.address || s.city }}
+                      </span>
+                      <span v-if="s.pincode" class="text-[9px] text-gray-500 font-medium shrink-0 tabular-nums">
+                        ({{ s.pincode }})
+                      </span>
+                    </div>
+                    <span v-else class="text-xs text-gray-400">—</span>
+                  </td>
+                  <td class="pl-2 pr-8 md:pr-10 py-3.5 md:py-4 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      @click.stop="selectedSupplier = s; isSupplierDetailOpen = true"
+                      class="inline-flex items-center gap-1 text-xs font-semibold text-[#1b3b5f] bg-[#1b3b5f]/5 hover:bg-[#1b3b5f]/15 px-3 py-1.5 rounded-lg border border-[#1b3b5f]/20 transition-all cursor-pointer"
+                    >
+                      <span>View</span>
+                      <ChevronRight class="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Mobile Suppliers Cards -->
+          <div class="md:hidden divide-y divide-gray-200">
+            <div
+              v-for="s in filteredSuppliers"
+              :key="'m-' + s.id"
+              @click="selectedSupplier = s; isSupplierDetailOpen = true"
+              class="p-4 flex items-center justify-between gap-3 hover:bg-[#1b3b5f]/5 cursor-pointer transition-colors"
+            >
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="text-xs font-semibold text-[#1a1a1a] truncate">{{ s.name }}</div>
+                <div
+                  v-if="getMainPhone(s.phone) !== 'NA'"
+                  class="font-mono text-[11px] text-gray-700 truncate"
+                >
+                  {{ getMainPhone(s.phone) }}
+                </div>
+                <div
+                  v-if="s.address || s.city || s.pincode"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border bg-gray-50 border-gray-200 text-gray-700 max-w-full"
+                >
+                  <span class="font-bold text-[10px] truncate">{{ s.address || s.city }}</span>
+                  <span v-if="s.pincode" class="text-[9px] text-gray-500 font-medium shrink-0 tabular-nums">({{ s.pincode }})</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                @click.stop="selectedSupplier = s; isSupplierDetailOpen = true"
+                class="inline-flex items-center gap-1 text-xs font-semibold text-[#1b3b5f] bg-[#1b3b5f]/5 px-2.5 py-1.5 rounded-lg border border-[#1b3b5f]/20 shrink-0"
+              >
+                <span>View</span>
+                <ChevronRight class="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </template>
+
+    <!-- Supplier Details Modal -->
+    <Teleport to="body">
+      <div
+        v-if="isSupplierDetailOpen && selectedSupplier"
+        class="fixed inset-0 z-[500] flex items-center justify-center bg-black/50 p-3 sm:p-4 overflow-y-auto"
+        @click.self="isSupplierDetailOpen = false"
+      >
+        <div class="bg-white rounded-2xl border border-[#e5e2dc] shadow-2xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+          <div class="px-5 py-4 border-b border-gray-200 flex items-center justify-between gap-3 bg-slate-50">
+            <div class="min-w-0">
+              <h3 class="text-base font-bold text-gray-900 truncate">{{ selectedSupplier.name }}</h3>
+              <p class="text-xs text-gray-500 mt-0.5 tabular-nums">
+                {{ [selectedSupplier.gstin, selectedSupplier.city, selectedSupplier.phone].filter(Boolean).join(' • ') || 'BUSY Supplier Details' }}
+              </p>
+            </div>
+            <button @click="isSupplierDetailOpen = false" class="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-200/60 cursor-pointer">
+              <X class="w-5 h-5" />
+            </button>
+          </div>
+
+          <div class="p-5 overflow-y-auto space-y-4 text-xs">
+            <div v-if="selectedSupplier.address" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-gray-700 tabular-nums">
+              <div class="text-[10px] font-bold uppercase text-gray-400 mb-1">Address</div>
+              {{ selectedSupplier.address }}<span v-if="selectedSupplier.pincode"> - {{ selectedSupplier.pincode }}</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3">
+              <div class="p-3 rounded-xl bg-white border border-gray-200">
+                <div class="text-[10px] font-bold uppercase text-gray-400">Total Purchased</div>
+                <div class="text-sm font-bold tabular-nums text-gray-900 mt-1">{{ formatCurrency(selectedSupplier.busyTotalSpend) }}</div>
+              </div>
+              <div class="p-3 rounded-xl bg-white border border-gray-200">
+                <div class="text-[10px] font-bold uppercase text-gray-400">Purchase Invoices</div>
+                <div class="text-sm font-bold tabular-nums text-[#1b3b5f] mt-1">{{ selectedSupplier.busyInvoiceCount || 0 }}</div>
+              </div>
+              <div class="p-3 rounded-xl bg-white border border-gray-200">
+                <div class="text-[10px] font-bold uppercase text-gray-400">Last Bill Date</div>
+                <div class="text-sm font-bold tabular-nums text-gray-900 mt-1">
+                  {{ selectedSupplier.lastBillDate ? formatDate(selectedSupplier.lastBillDate) : '—' }}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-gray-600 tabular-nums">
+                  Recent Purchase Invoices ({{ selectedSupplier.recentPurchases?.length || 0 }})
+                </h4>
+                <NuxtLink
+                  v-if="selectedSupplier?.name"
+                  :to="`/dashboard/vouchers?tab=purchases&search=${encodeURIComponent(selectedSupplier.busySupplierName || selectedSupplier.name)}`"
+                  target="_blank"
+                  class="text-[11px] text-sky-600 hover:text-sky-800 font-semibold inline-flex items-center gap-0.5"
+                  title="Search all purchase invoices for this supplier in BUSY Vouchers"
+                >
+                  <span>View Purchase Invoices &rarr;</span>
+                </NuxtLink>
+              </div>
+              <div v-if="!selectedSupplier.recentPurchases || selectedSupplier.recentPurchases.length === 0" class="p-4 text-center text-gray-400 border border-dashed border-gray-200 rounded-xl">
+                No BUSY purchase invoices found.
+              </div>
+              <div v-else class="border border-gray-200 rounded-xl overflow-hidden">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-gray-50 border-b border-gray-200 text-[10px] font-bold uppercase text-gray-500">
+                    <tr>
+                      <th class="px-3 py-2">Voucher / Bill No</th>
+                      <th class="px-3 py-2">Date</th>
+                      <th class="px-3 py-2 text-right">Items</th>
+                      <th class="px-3 py-2 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100 tabular-nums">
+                    <tr v-for="inv in selectedSupplier.recentPurchases" :key="inv.id">
+                      <td class="px-3 py-2 font-semibold text-gray-900">
+                        {{ inv.voucherNo }}
+                        <span v-if="inv.supplierInvoiceNo" class="text-[10px] font-normal text-gray-500 block">
+                          Bill: {{ inv.supplierInvoiceNo }}
+                        </span>
+                      </td>
+                      <td class="px-3 py-2 text-gray-600">{{ inv.voucherDate ? formatDate(inv.voucherDate) : '—' }}</td>
+                      <td class="px-3 py-2 text-right text-gray-600">{{ inv.itemCount || 0 }}</td>
+                      <td class="px-3 py-2 text-right font-bold text-gray-900">{{ formatCurrency(inv.totalAmount) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- Customer Details Modal Popup -->
     <Teleport to="body">
@@ -1055,6 +1315,39 @@ import { rankAndFilter } from '~/utils/search'
 definePageMeta({ layout: 'dashboard' })
 
 const { user, canEditCustomers } = useAuth()
+const activePartyTab = ref<'CUSTOMERS' | 'SUPPLIERS'>('CUSTOMERS')
+const suppliersList = ref<any[]>([])
+const suppliersLoading = ref(false)
+const suppliersLoaded = ref(false)
+const supplierSearchQuery = ref('')
+const isSupplierDetailOpen = ref(false)
+const selectedSupplier = ref<any | null>(null)
+
+const loadSuppliers = async () => {
+  if (user.value?.role !== 'ADMIN' || suppliersLoaded.value || suppliersLoading.value) return
+  suppliersLoading.value = true
+  try {
+    const res = await $fetch<any>('/api/suppliers')
+    suppliersList.value = Array.isArray(res?.suppliers) ? res.suppliers : []
+    suppliersLoaded.value = true
+  } catch (err) {
+    console.error('Failed to load suppliers:', err)
+  } finally {
+    suppliersLoading.value = false
+  }
+}
+
+const filteredSuppliers = computed(() => {
+  const q = supplierSearchQuery.value.trim().toLowerCase()
+  if (!q) return suppliersList.value
+  return suppliersList.value.filter(s =>
+    String(s.name || '').toLowerCase().includes(q) ||
+    String(s.phone || '').toLowerCase().includes(q) ||
+    String(s.gstin || '').toLowerCase().includes(q) ||
+    String(s.state || '').toLowerCase().includes(q) ||
+    String(s.address || '').toLowerCase().includes(q)
+  )
+})
 const { showEditing, showSaving, showSaved, hide, snackbarState } = useSnackbar()
 const { animateModalOpen, animateStagger, initContext } = useGsapAnimation()
 const { notifyChange, onOrderSync } = useRealtimeSync()

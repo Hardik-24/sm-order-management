@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
-import { ShoppingBag, ArrowUp, ArrowDown, Box, Truck, CheckCheck, IndianRupee } from 'lucide-vue-next'
+import { ShoppingBag, ArrowUp, ArrowDown, Box, Truck, CheckCheck, IndianRupee, ClipboardCheck } from 'lucide-vue-next'
 import type { DashboardStats } from '~/types'
 import { useGsapAnimation } from '~/composables/useGsapAnimation'
 import OdometerNumber from '~/components/ui/OdometerNumber.vue'
@@ -39,7 +39,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div ref="containerRef" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 md:gap-4 select-none">
+  <div ref="containerRef" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 md:gap-3.5 select-none">
     <!-- 1. Orders Placed (Sales) -->
     <div 
       @click="emit('selectCard', 'ordersToday')"
@@ -54,7 +54,7 @@ onMounted(() => {
           class="uppercase tracking-wider text-[10px] font-semibold transition-colors"
           :class="activeFilter === 'ordersToday' ? 'text-[#1b3b5f] font-bold' : 'text-gray-500 group-hover:text-[#1b3b5f]'"
         >
-          Orders Placed
+          Orders Placed (Today)
         </h3>
         <div 
           class="w-7 h-7 sm:w-9 sm:h-9 rounded-full flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-105"
@@ -221,6 +221,42 @@ onMounted(() => {
           />
         </div>
         <p class="text-[10px] sm:text-[11px] font-medium" :class="activeFilter === 'awaitingDispatch' ? 'text-emerald-900 font-semibold' : 'text-emerald-600'">Ready for transit</p>
+      </div>
+    </div>
+
+    <!-- 6. Pending Acknowledgement -->
+    <div 
+      @click="emit('selectCard', 'pendingAck')"
+      class="stat-card rounded-xl border p-3 sm:p-4 flex flex-col justify-between transition-all duration-200 group cursor-pointer active:scale-[0.98]"
+      :class="activeFilter === 'pendingAck' 
+        ? '!bg-purple-100/90 !border-purple-500 ring-2 ring-purple-500/30 shadow-md' 
+        : 'bg-white border-[#e5e2dc] shadow-[0_2px_10px_-4px_rgba(0,0,0,0.05)] hover:shadow-md hover:border-purple-300 hover:bg-purple-50/20'"
+      title="Click to filter table by delivered orders awaiting acknowledgement"
+    >
+      <div class="flex justify-between items-start mb-2 sm:mb-4">
+        <h3 
+          class="uppercase tracking-wider text-[10px] font-semibold transition-colors"
+          :class="activeFilter === 'pendingAck' ? 'text-purple-900 font-bold' : 'text-gray-500 group-hover:text-purple-700'"
+        >
+          Pending Ack.
+        </h3>
+        <div 
+          class="w-7 h-7 sm:w-9 sm:h-9 rounded-full flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-105"
+          :class="activeFilter === 'pendingAck' ? 'bg-purple-600 text-white shadow-xs' : 'bg-purple-50 text-purple-600'"
+        >
+          <ClipboardCheck class="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+        </div>
+      </div>
+      <div>
+        <div class="mb-1 sm:mb-2">
+          <OdometerNumber 
+            :value="stats?.pendingAcknowledgement ?? 0" 
+            :loading="isLoading" 
+            class="text-2xl sm:text-[32px] leading-none font-bold" 
+            :class="activeFilter === 'pendingAck' ? 'text-purple-950' : 'text-[#1a1a1a]'"
+          />
+        </div>
+        <p class="text-[10px] sm:text-[11px] font-medium" :class="activeFilter === 'pendingAck' ? 'text-purple-900 font-semibold' : 'text-purple-600'">Awaiting receipt</p>
       </div>
     </div>
   </div>

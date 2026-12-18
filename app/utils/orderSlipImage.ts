@@ -55,6 +55,7 @@ function drawRoundRect(
 interface ComputedItem {
   name: string
   uniqueAlias: string
+  itemNotes: string
   qty: number
   unitPrice: number
   taxRate: number
@@ -113,9 +114,12 @@ function computeOrderData(order: any) {
     totalGst += lineGst
     grandTotal += lineTotal
 
+    const itemNotes = String(item?.itemNotes ?? item?.notes ?? '').trim()
+
     return {
       name,
       uniqueAlias,
+      itemNotes,
       qty,
       unitPrice,
       taxRate,
@@ -130,6 +134,29 @@ function computeOrderData(order: any) {
   }
 
   return { computedItems, taxableTotal, totalGst, grandTotal }
+}
+
+function extractCustomerPhones(cust: any, maxCount = 2): string {
+  const seen = new Set<string>()
+  const result: string[] = []
+  const rawSources = [cust?.phone, cust?.mobile, cust?.alternatePhone].filter(Boolean)
+
+  for (const raw of rawSources) {
+    const parts = String(raw).split(/[,;/|\n]+/).map((p) => p.trim()).filter(Boolean)
+    for (const part of parts) {
+      const normalized = part.replace(/[^\d+]/g, '')
+      const dedupeKey = normalized.length >= 5 ? normalized : part
+      if (!seen.has(dedupeKey)) {
+        seen.add(dedupeKey)
+        result.push(part)
+        if (result.length >= maxCount) {
+          return result.join(', ')
+        }
+      }
+    }
+  }
+
+  return result.length > 0 ? result.join(', ') : '—'
 }
 
 export async function generateOrderSlipImage(
@@ -157,7 +184,7 @@ export async function generateOrderSlipImage(
   const cleanAddr = rawAddr
     ? String(rawAddr).replace(/,\s*,+/g, ',').replace(/\s+/g, ' ').trim()
     : ''
-  const phone = String(cust.phone || cust.mobile || '—').trim()
+  const phone = extractCustomerPhones(cust, 2)
   const salesperson = String(
     order?.salesPerson?.name || order?.parentOrder?.salesPerson?.name || '—',
   ).trim()
@@ -167,6 +194,13 @@ export async function generateOrderSlipImage(
   const rawDate = order?.orderDate || order?.createdAt
   const orderDateText = rawDate ? formatDateFn(rawDate) : '—'
   const notesText = order?.notes ? String(order.notes).trim() : ''
+  const vehicleModeRaw = String(order?.vehicleMode || 'OUR_FLEET').toUpperCase()
+  const vehicleBadge =
+    vehicleModeRaw === 'PARTY_VEHICLE'
+      ? { label: 'Party Vehicle / Pickup', bg: '#fffbeb', border: '#fde68a', fg: '#92400e' }
+      : vehicleModeRaw === 'THIRD_PARTY'
+        ? { label: 'Third Party (Porter/Rapido)', bg: '#eef2ff', border: '#c7d2fe', fg: '#3730a3' }
+        : { label: 'Our Vehicle', bg: '#eff6ff', border: '#bfdbfe', fg: '#1b3b5f' }
   const isRevised = Array.isArray(order?.timeline) && order.timeline.some((t: any) =>
     t?.action === 'Order Edited' ||
     t?.action === 'Batch Edited' ||
@@ -197,25 +231,27 @@ export async function generateOrderSlipImage(
     const nameLines = wrapText(ctx, item.name, 260)
     ctx.font = `500 11px ${FONT_SANS}`
     const aliasLines = item.uniqueAlias ? wrapText(ctx, `Alias: ${item.uniqueAlias}`, 260) : []
+    const noteItemLines = item.itemNotes ? wrapText(ctx, `Note: ${item.itemNotes}`, 260) : []
     const baseH =
       18 +
       nameLines.length * 18 +
       (aliasLines.length ? aliasLines.length * 15 + 4 : 0) +
+      (noteItemLines.length ? noteItemLines.length * 15 + 4 : 0) +
       26
-    return { item, nameLines, aliasLines, rowH: Math.max(52, baseH) }
+    return { item, nameLines, aliasLines, noteItemLines, rowH: Math.max(52, baseH) }
   })
 
-  ctx.font = `12.5px ${FONT_SANS}`
+  ctx.font = `600 14.5px ${FONT_SANS}`
   const noteLines = notesText ? wrapText(ctx, notesText, INNER_W - 32) : []
 
   const topHeaderH = 66
   const subHeaderH = 72
   const metaCardH = 54
-  const custCardH = addrLines.length ? 56 + addrLines.length * 18 : 0
+  const custCardH = addrLines.length ? 56 + addrLines.length * 18 : 40
   const tableHeaderH = 36
   const itemsH = itemLayouts.reduce((s, it) => s + it.rowH, 0)
   const totalsBlockH = 98
-  const notesH = noteLines.length ? 36 + noteLines.length * 18 + 14 : 0
+  const notesH = noteLines.length ? 38 + noteLines.length * 21 + 14 : 0
   const footerH = 44
 
   const H =
@@ -343,24 +379,34 @@ export async function generateOrderSlipImage(
     ctx.fillText(c.label, cx, y + 20)
     ctx.fillStyle = '#111827'
     ctx.font = `600 12.5px ${FONT_SANS}`
-    ctx.fillText(c.val, cx, y + 39)
+    ctx.fillText(c.val, cx, y + 39, mColW - 24)
   })
 
   y += metaCardH
 
-  // 4. Delivery Address Card
+  // 4. Delivery Address & Transport Mode Card
   if (custCardH > 0) {
     y += 12
     drawRoundRect(ctx, PAD, y, INNER_W, custCardH, 10, '#ffffff', '#e5e2dc')
     ctx.fillStyle = '#9ca3af'
     ctx.font = `700 9.5px ${FONT_SANS}`
-    ctx.fillText('DELIVERY ADDRESS', PAD + 16, y + 21)
+    ctx.fillText(addrLines.length ? 'DELIVERY ADDRESS' : 'DELIVERY MODE', PAD + 16, y + 23)
 
-    ctx.fillStyle = '#374151'
-    ctx.font = `500 12.5px ${FONT_SANS}`
-    addrLines.forEach((ln, i) => {
-      ctx.fillText(ln, PAD + 16, y + 41 + i * 18)
-    })
+    // Delivery / Vehicle Mode Pill on top-right
+    ctx.font = `700 10.5px ${FONT_SANS}`
+    const vW = ctx.measureText(vehicleBadge.label).width + 18
+    const vX = W - PAD - 14 - vW
+    drawRoundRect(ctx, vX, y + 10, vW, 20, 6, vehicleBadge.bg, vehicleBadge.border)
+    ctx.fillStyle = vehicleBadge.fg
+    ctx.fillText(vehicleBadge.label, vX + 9, y + 23.5)
+
+    if (addrLines.length) {
+      ctx.fillStyle = '#374151'
+      ctx.font = `500 12.5px ${FONT_SANS}`
+      addrLines.forEach((ln, i) => {
+        ctx.fillText(ln, PAD + 16, y + 43 + i * 18)
+      })
+    }
     y += custCardH
   }
 
@@ -398,7 +444,7 @@ export async function generateOrderSlipImage(
   y += tableHeaderH
 
   // Item Rows
-  itemLayouts.forEach(({ item, nameLines, aliasLines, rowH }, idx) => {
+  itemLayouts.forEach(({ item, nameLines, aliasLines, noteItemLines, rowH }, idx) => {
     if (idx % 2 === 1) {
       ctx.fillStyle = '#fcfbf9'
       ctx.fillRect(PAD + 1, y, INNER_W - 2, rowH)
@@ -431,6 +477,16 @@ export async function generateOrderSlipImage(
         ctx.fillText(al, COL_ITEM_X, nextY + ai * 15)
       })
       nextY += aliasLines.length * 15 + 3
+    }
+
+    // Item-level Notes (when present)
+    if (noteItemLines.length) {
+      ctx.fillStyle = '#92400e'
+      ctx.font = `500 11px ${FONT_SANS}`
+      noteItemLines.forEach((nl, ni) => {
+        ctx.fillText(nl, COL_ITEM_X, nextY + ni * 15)
+      })
+      nextY += noteItemLines.length * 15 + 3
     }
 
     // Pill Badges: GST Label + Last Price Label
@@ -539,14 +595,14 @@ export async function generateOrderSlipImage(
   // 7. Optional Notes Card
   if (noteLines.length) {
     y += 14
-    drawRoundRect(ctx, PAD, y, INNER_W, notesH, 10, '#fffbeb', '#fde68a')
-    ctx.fillStyle = '#92400e'
-    ctx.font = `700 10px ${FONT_SANS}`
-    ctx.fillText('ORDER NOTES / INSTRUCTIONS', PAD + 16, y + 20)
-    ctx.fillStyle = '#78350f'
-    ctx.font = `500 12.5px ${FONT_SANS}`
+    drawRoundRect(ctx, PAD, y, INNER_W, notesH, 10, '#fef2f2', '#fecaca')
+    ctx.fillStyle = '#991b1b'
+    ctx.font = `700 11px ${FONT_SANS}`
+    ctx.fillText('ORDER NOTES / INSTRUCTIONS', PAD + 16, y + 21)
+    ctx.fillStyle = '#b91c1c'
+    ctx.font = `600 14.5px ${FONT_SANS}`
     noteLines.forEach((ln, i) => {
-      ctx.fillText(ln, PAD + 16, y + 40 + i * 18)
+      ctx.fillText(ln, PAD + 16, y + 43 + i * 21)
     })
     y += notesH
   }

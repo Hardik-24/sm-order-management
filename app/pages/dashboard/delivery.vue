@@ -4,10 +4,11 @@ import { refDebounced } from '@vueuse/core'
 import DeliveryTable from '~/components/dashboard/DeliveryTable.vue'
 import OrderDetailPanel from '~/components/dashboard/OrderDetailPanel.vue'
 import CreateTripModal from '~/components/dashboard/CreateTripModal.vue'
+import TripSheetModal from '~/components/dashboard/TripSheetModal.vue'
 import {
   Truck, Clock, MapPin, PackageCheck, CheckCircle2, RefreshCw,
   Plus, ArrowUp, ArrowDown, ChevronRight, User, ExternalLink, Calendar, AlertTriangle,
-  Trash2, X, Loader2, Zap
+  Trash2, X, Loader2, Zap, FileText, Pencil
 } from 'lucide-vue-next'
 import { useGsapAnimation } from '~/composables/useGsapAnimation'
 import { useRealtimeSync } from '~/composables/useRealtimeSync'
@@ -15,8 +16,89 @@ import { useSnackbar } from '~/composables/useSnackbar'
 
 definePageMeta({ layout: 'dashboard' })
 
-const viewMode = ref<'TRIPS' | 'ORDERS'>('TRIPS')
+const viewMode = ref<'TRIPS' | 'ORDERS' | 'ACKNOWLEDGEMENT'>('TRIPS')
+const ackSubTab = ref<'PENDING' | 'RECEIVED'>('PENDING')
+const ackSearch = ref('')
+const savingAckId = ref<string | null>(null)
+
+const { data: ackData, refresh: refreshAck, pending: pendingAck } = useFetch<any>('/api/orders', {
+  query: {
+    deliveryStatus: 'DELIVERED',
+    limit: 200
+  }
+})
+
+const ackAllOrders = computed<any[]>(() => ackData.value?.orders || [])
+const ackPendingOrders = computed(() => ackAllOrders.value.filter(o => !o.deliveryStatus?.ackReceived))
+const ackReceivedOrders = computed(() => ackAllOrders.value.filter(o => Boolean(o.deliveryStatus?.ackReceived)))
+
+const filteredAckOrders = computed(() => {
+  const base = ackSubTab.value === 'PENDING' ? ackPendingOrders.value : ackReceivedOrders.value
+  const q = ackSearch.value.trim().toLowerCase()
+  if (!q) return base
+  return base.filter(o =>
+    String(o.orderNumber || '').toLowerCase().includes(q) ||
+    String(o.customer?.company || o.customer?.name || '').toLowerCase().includes(q) ||
+    String(o.deliveryStatus?.driverName || '').toLowerCase().includes(q) ||
+    String(o.billingStatus?.invoiceNumber || '').toLowerCase().includes(q)
+  )
+})
+
+const toggleAcknowledgement = async (ord: any, nextVal: boolean) => {
+  if (!ord?.id || savingAckId.value) return
+  savingAckId.value = ord.id
+  try {
+    await $fetch(`/api/orders/${ord.id}/acknowledgement`, {
+      method: 'PATCH',
+      body: { ackReceived: nextVal }
+    })
+    showSaved(nextVal ? `Acknowledgement marked received for ${ord.orderNumber}` : `Acknowledgement marked pending for ${ord.orderNumber}`)
+    await Promise.all([refreshAck(), refresh()])
+  } catch (err: any) {
+    showError(err?.data?.message || err?.data?.statusMessage || 'Failed to update acknowledgement')
+  } finally {
+    savingAckId.value = null
+  }
+}
 const isCreateTripModalOpen = ref(false)
+const selectedEditTrip = ref<any | null>(null)
+const isTripSheetModalOpen = ref(false)
+const selectedSheetTrip = ref<any | null>(null)
+
+const openCreateTripModal = () => {
+  selectedEditTrip.value = null
+  isCreateTripModalOpen.value = true
+}
+
+const openEditTripModal = (trip: any) => {
+  selectedEditTrip.value = trip
+  isCreateTripModalOpen.value = true
+}
+
+const closeTripModal = () => {
+  isCreateTripModalOpen.value = false
+  selectedEditTrip.value = null
+}
+
+const onTripUpdated = async () => {
+  await refreshTrips()
+  if (typeof refreshOrders === 'function') {
+    refreshOrders()
+  }
+}
+
+const openTripSheet = (trip: any) => {
+  selectedSheetTrip.value = trip
+  isTripSheetModalOpen.value = true
+}
+
+const onTripSheetSaved = async (updatedTrip: any) => {
+  await refreshTrips()
+  if (updatedTrip?.id && tripsData.value?.trips) {
+    const fresh = tripsData.value.trips.find((t: any) => t.id === updatedTrip.id)
+    if (fresh) selectedSheetTrip.value = fresh
+  }
+}
 
 // Trips Fetching
 const { data: tripsData, refresh: refreshTrips, pending: pendingTrips } = useFetch<any>('/api/trips')
@@ -64,6 +146,27 @@ const handleReorderStop = async (trip: any, stopIndex: number, direction: number
 }
 
 const { showSaving, showSaved } = useSnackbar()
+const isCompletingTrip = ref<string | null>(null)
+const handleCompleteTrip = async (trip: any) => {
+  if (!confirm(`End Trip ${trip.tripNumber}?\n\nThis will mark the trip as Completed and all its orders as Delivered.`)) {
+    return
+  }
+
+  isCompletingTrip.value = trip.id
+  try {
+    await $fetch(`/api/trips/${trip.id}/complete`, { method: 'POST' })
+    showSnackbar(`Trip ${trip.tripNumber} completed and orders marked Delivered`, 'success')
+    await refreshTrips()
+    if (typeof refreshOrders === 'function') {
+      refreshOrders()
+    }
+  } catch (e: any) {
+    showSnackbar(e.data?.message || 'Failed to complete trip', 'error')
+  } finally {
+    isCompletingTrip.value = null
+  }
+}
+
 const isDeletingTrip = ref<string | null>(null)
 const isRemovingStop = ref<string | null>(null)
 
@@ -390,7 +493,7 @@ onUnmounted(() => {
         </button>
 
         <button 
-          @click="isCreateTripModalOpen = true"
+          @click="openCreateTripModal()"
           class="inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 bg-[#1b3b5f] hover:bg-[#132c49] text-white rounded-lg text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
         >
           <Plus class="w-4 h-4" />
@@ -543,6 +646,22 @@ onUnmounted(() => {
             {{ counts.total }}
           </span>
         </button>
+
+        <button
+          type="button"
+          @click="viewMode = 'ACKNOWLEDGEMENT'"
+          class="px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer"
+          :class="viewMode === 'ACKNOWLEDGEMENT' ? 'bg-white text-[#1b3b5f] shadow-xs' : 'text-gray-600 hover:text-gray-900'"
+        >
+          <FileText class="w-4 h-4" />
+          <span>Acknowledgement</span>
+          <span
+            class="px-2 py-0.5 rounded-full text-[10px] font-extrabold"
+            :class="ackPendingOrders.length > 0 ? 'bg-amber-100 text-amber-800' : 'bg-gray-200 text-gray-700'"
+          >
+            {{ ackPendingOrders.length }}
+          </span>
+        </button>
       </div>
 
       <div v-if="viewMode === 'TRIPS'" class="text-xs text-gray-500 flex items-center gap-2">
@@ -573,7 +692,7 @@ onUnmounted(() => {
         </p>
         <button
           type="button"
-          @click="isCreateTripModalOpen = true"
+          @click="openCreateTripModal()"
           class="mt-2 inline-flex items-center gap-2 px-4 py-2 bg-[#1b3b5f] hover:bg-[#132c49] text-white rounded-lg text-xs font-bold shadow-sm transition cursor-pointer"
         >
           <Plus class="w-4 h-4" />
@@ -633,17 +752,52 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <!-- Delete Entire Trip Button -->
+              <!-- Trip Sheet Button -->
+              <button
+                type="button"
+                @click.stop="openTripSheet(trip)"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#1b3b5f] hover:text-[#132c49] bg-white hover:bg-[#eff6ff] border border-gray-200 hover:border-[#1b3b5f]/40 rounded-lg shadow-2xs transition-all cursor-pointer"
+                title="Open & Print A5 Trip Sheet"
+              >
+                <FileText class="w-3.5 h-3.5 text-[#1b3b5f]" />
+                <span class="hidden sm:inline">Trip Sheet</span>
+              </button>
+
+              <!-- End Trip Button -->
+              <button
+                v-if="trip.status !== 'COMPLETED'"
+                type="button"
+                @click.stop="handleCompleteTrip(trip)"
+                :disabled="isCompletingTrip === trip.id"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 bg-white hover:bg-emerald-50 border border-gray-200 hover:border-emerald-300 rounded-lg shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+                title="Mark Trip Completed & All Orders Delivered"
+              >
+                <Loader2 v-if="isCompletingTrip === trip.id" class="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                <CheckCircle2 v-else class="w-3.5 h-3.5 text-emerald-600" />
+                <span class="hidden sm:inline">End Trip</span>
+              </button>
+
+              <!-- Edit Trip Button -->
+              <button
+                type="button"
+                @click.stop="openEditTripModal(trip)"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:text-[#1b3b5f] bg-white hover:bg-gray-50 border border-gray-200 hover:border-[#1b3b5f]/40 rounded-lg shadow-2xs transition-all cursor-pointer"
+                title="Edit Trip Details & Stops"
+              >
+                <Pencil class="w-3.5 h-3.5 text-gray-600" />
+                <span class="hidden sm:inline">Edit Trip</span>
+              </button>
+
+              <!-- Delete Entire Trip Button (Icon Only) -->
               <button
                 type="button"
                 @click.stop="handleDeleteTrip(trip)"
                 :disabled="isDeletingTrip === trip.id"
-                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:text-rose-700 bg-white hover:bg-rose-50 border border-gray-200 hover:border-rose-300 rounded-lg shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+                class="inline-flex items-center justify-center p-1.5 text-rose-600 hover:text-rose-700 bg-white hover:bg-rose-50 border border-gray-200 hover:border-rose-300 rounded-lg shadow-2xs transition-all cursor-pointer disabled:opacity-50"
                 title="Delete this entire trip (orders return to Waiting)"
               >
                 <Loader2 v-if="isDeletingTrip === trip.id" class="w-3.5 h-3.5 animate-spin text-rose-500" />
                 <Trash2 v-else class="w-3.5 h-3.5 text-rose-500" />
-                <span class="hidden sm:inline">Delete Trip</span>
               </button>
             </div>
           </div>
@@ -755,7 +909,7 @@ onUnmounted(() => {
     </div>
 
     <!-- VIEW 2: INDIVIDUAL ORDERS QUEUE -->
-    <div v-else class="space-y-4">
+    <div v-else-if="viewMode === 'ORDERS'" class="space-y-4">
       <!-- Underline Tabs with Badges (Matching Billing & Packing) -->
       <div class="border-b border-gray-200">
         <nav class="-mb-px flex gap-6 sm:gap-8 overflow-x-auto no-scrollbar">
@@ -819,6 +973,183 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <!-- VIEW 3: ACKNOWLEDGEMENT RECEIPT -->
+    <div v-else-if="viewMode === 'ACKNOWLEDGEMENT'" class="space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-200 pb-3">
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="ackSubTab = 'PENDING'"
+            class="px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer border"
+            :class="ackSubTab === 'PENDING' ? 'bg-amber-50 text-amber-900 border-amber-300 shadow-2xs' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'"
+          >
+            <span>Pending</span>
+            <span class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800">
+              {{ ackPendingOrders.length }}
+            </span>
+          </button>
+          <button
+            type="button"
+            @click="ackSubTab = 'RECEIVED'"
+            class="px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer border"
+            :class="ackSubTab === 'RECEIVED' ? 'bg-emerald-50 text-emerald-900 border-emerald-300 shadow-2xs' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'"
+          >
+            <span>Received</span>
+            <span class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800">
+              {{ ackReceivedOrders.length }}
+            </span>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 w-full sm:w-auto">
+          <input
+            v-model="ackSearch"
+            type="text"
+            placeholder="Search order, customer, driver, bill..."
+            class="w-full sm:w-72 px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1b3b5f]/20 focus:border-[#1b3b5f]"
+          />
+          <button
+            type="button"
+            @click="refreshAck()"
+            class="p-2 bg-white border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 cursor-pointer shrink-0"
+            title="Refresh"
+          >
+            <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': pendingAck }" />
+          </button>
+        </div>
+      </div>
+
+      <div v-if="pendingAck && filteredAckOrders.length === 0" class="py-12 text-center text-xs text-gray-500">
+        Loading delivered orders...
+      </div>
+
+      <div v-else-if="filteredAckOrders.length === 0" class="bg-white border border-dashed border-gray-300 rounded-xl p-10 text-center">
+        <p class="text-sm font-bold text-gray-800">
+          {{ ackSubTab === 'PENDING' ? 'No pending acknowledgements' : 'No received acknowledgements yet' }}
+        </p>
+        <p class="text-xs text-gray-500 mt-1">
+          {{ ackSubTab === 'PENDING' ? 'All delivered orders have their acknowledgement receipt marked.' : 'Mark delivered orders as Ack Received from the Pending tab.' }}
+        </p>
+      </div>
+
+      <template v-else>
+        <!-- Desktop Table -->
+        <div class="hidden md:block bg-white border border-gray-200 rounded-xl overflow-hidden shadow-2xs">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-gray-50 border-b border-gray-200 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
+              <tr>
+                <th class="px-4 py-3">Order</th>
+                <th class="px-4 py-3">Customer</th>
+                <th class="px-4 py-3">Driver / Delivered</th>
+                <th class="px-4 py-3">Ack Status</th>
+                <th class="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+              <tr v-for="ord in filteredAckOrders" :key="ord.id" class="hover:bg-gray-50/70 transition-colors">
+                <td class="px-4 py-3">
+                  <button
+                    type="button"
+                    @click="handleSelect(ord)"
+                    class="font-mono font-bold text-[#1b3b5f] hover:underline cursor-pointer"
+                  >
+                    {{ ord.orderNumber }}
+                  </button>
+                  <div v-if="ord.billingStatus?.invoiceNumber" class="text-[11px] text-gray-500 font-mono mt-0.5">
+                    Inv #{{ ord.billingStatus.invoiceNumber }}
+                  </div>
+                </td>
+                <td class="px-4 py-3">
+                  <div class="font-semibold text-gray-900">{{ ord.customer?.company || ord.customer?.name || 'Customer' }}</div>
+                  <div v-if="ord.customer?.city" class="text-[11px] text-gray-500">{{ ord.customer.city }}</div>
+                </td>
+                <td class="px-4 py-3 text-gray-600">
+                  <div class="font-medium text-gray-800">{{ ord.deliveryStatus?.driverName || '—' }}</div>
+                  <div v-if="ord.deliveryStatus?.deliveredAt" class="text-[11px] text-gray-500">
+                    {{ new Date(ord.deliveryStatus.deliveredAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) }}
+                  </div>
+                </td>
+                <td class="px-4 py-3">
+                  <span
+                    v-if="ord.deliveryStatus?.ackReceived"
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                  >
+                    Ack Received
+                  </span>
+                  <span
+                    v-else
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200"
+                  >
+                    Ack Pending
+                  </span>
+                  <div v-if="ord.deliveryStatus?.ackReceived && ord.deliveryStatus?.ackReceivedAt" class="text-[10px] text-gray-500 mt-1">
+                    {{ new Date(ord.deliveryStatus.ackReceivedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) }}
+                    <span v-if="ord.deliveryStatus?.ackReceivedBy">• {{ ord.deliveryStatus.ackReceivedBy }}</span>
+                  </div>
+                </td>
+                <td class="px-4 py-3 text-right">
+                  <button
+                    type="button"
+                    :disabled="savingAckId === ord.id"
+                    @click="toggleAcknowledgement(ord, !ord.deliveryStatus?.ackReceived)"
+                    class="px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                    :class="ord.deliveryStatus?.ackReceived
+                      ? 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-50'
+                      : 'bg-[#1b3b5f] text-white hover:bg-[#132c49]'"
+                  >
+                    {{ savingAckId === ord.id ? 'Saving...' : (ord.deliveryStatus?.ackReceived ? 'Mark Pending' : 'Mark Ack Received') }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Mobile Cards -->
+        <div class="md:hidden space-y-2.5">
+          <div v-for="ord in filteredAckOrders" :key="'m-' + ord.id" class="bg-white border border-gray-200 rounded-xl p-3.5 space-y-2.5 shadow-2xs">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <button
+                  type="button"
+                  @click="handleSelect(ord)"
+                  class="font-mono text-sm font-bold text-[#1b3b5f] hover:underline cursor-pointer"
+                >
+                  {{ ord.orderNumber }}
+                </button>
+                <div class="text-xs font-semibold text-gray-900 mt-0.5">
+                  {{ ord.customer?.company || ord.customer?.name || 'Customer' }}
+                </div>
+              </div>
+              <span
+                class="px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0"
+                :class="ord.deliveryStatus?.ackReceived
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'"
+              >
+                {{ ord.deliveryStatus?.ackReceived ? 'Ack Received' : 'Ack Pending' }}
+              </span>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-gray-500">
+              <span>Driver: {{ ord.deliveryStatus?.driverName || '—' }}</span>
+              <span v-if="ord.billingStatus?.invoiceNumber" class="font-mono">Inv #{{ ord.billingStatus.invoiceNumber }}</span>
+            </div>
+            <button
+              type="button"
+              :disabled="savingAckId === ord.id"
+              @click="toggleAcknowledgement(ord, !ord.deliveryStatus?.ackReceived)"
+              class="w-full py-2 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50"
+              :class="ord.deliveryStatus?.ackReceived
+                ? 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-50'
+                : 'bg-[#1b3b5f] text-white hover:bg-[#132c49]'"
+            >
+              {{ savingAckId === ord.id ? 'Saving...' : (ord.deliveryStatus?.ackReceived ? 'Mark Pending' : 'Mark Ack Received') }}
+            </button>
+          </div>
+        </div>
+      </template>
+    </div>
+
     <!-- Detail Panel -->
     <OrderDetailPanel 
       v-model:orderId="selectedOrderId"
@@ -828,12 +1159,22 @@ onUnmounted(() => {
       @updated="(updatedOrder) => { performSilentSync(updatedOrder); }"
     />
 
-    <!-- Create Trip Manifest Modal -->
+    <!-- Create / Edit Trip Manifest Modal -->
     <CreateTripModal
       :isOpen="isCreateTripModalOpen"
       :preselectedOrderIds="selectedTripOrderIds"
-      @close="isCreateTripModalOpen = false"
+      :editTrip="selectedEditTrip"
+      @close="closeTripModal"
       @created="onTripCreated"
+      @updated="onTripUpdated"
+    />
+
+    <!-- Trip Sheet Modal -->
+    <TripSheetModal
+      :isOpen="isTripSheetModalOpen"
+      :trip="selectedSheetTrip"
+      @close="isTripSheetModalOpen = false"
+      @saved="onTripSheetSaved"
     />
 
     <!-- Floating Bottom Trip Draft Confirmation Bar -->
@@ -891,7 +1232,7 @@ onUnmounted(() => {
             </button>
             <button
               type="button"
-              @click="isCreateTripModalOpen = true"
+              @click="openCreateTripModal()"
               class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#1b3b5f] hover:bg-[#132c49] text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-all active:scale-95 cursor-pointer"
             >
               <span>Confirm & Create Trip</span>

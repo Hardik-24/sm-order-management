@@ -881,7 +881,14 @@ function attachLedgerTransactions(partiesList, allVouchers, isCreditor = false) 
                narration = EXCLUDED.narration,
                total_amount = EXCLUDED.total_amount,
                ledger_entries = EXCLUDED.ledger_entries,
-               updated_at = NOW()`,
+               updated_at = NOW()
+             WHERE tally_vouchers.voucher_date IS DISTINCT FROM EXCLUDED.voucher_date
+                OR tally_vouchers.reference IS DISTINCT FROM EXCLUDED.reference
+                OR tally_vouchers.reference_date IS DISTINCT FROM EXCLUDED.reference_date
+                OR tally_vouchers.party_ledger_name IS DISTINCT FROM EXCLUDED.party_ledger_name
+                OR tally_vouchers.narration IS DISTINCT FROM EXCLUDED.narration
+                OR tally_vouchers.total_amount IS DISTINCT FROM EXCLUDED.total_amount
+                OR tally_vouchers.ledger_entries IS DISTINCT FROM EXCLUDED.ledger_entries`,
             JSON.stringify(batch)
           );
         }

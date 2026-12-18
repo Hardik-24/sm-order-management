@@ -94,7 +94,7 @@ const { data: dashboardData, pending: dashboardPending, refresh: refreshDashboar
 })
 
 const page = ref(1)
-const limit = ref(5)
+const limit = ref(10)
 const search = ref('')
 const startDate = ref(getTodayYMD())
 const endDate = ref(getTodayYMD())
@@ -154,6 +154,9 @@ const handleStatCardClick = (cardKey: string) => {
     packingStatus.value = 'PACKED'
     billingStatus.value = 'GENERATED'
     deliveryStatus.value = 'WAITING'
+  } else if (cardKey === 'pendingAck') {
+    isApproved.value = 'true'
+    deliveryStatus.value = 'PENDING_ACK'
   }
 }
 
@@ -422,23 +425,29 @@ const onBatchCreated = () => {
 
   <!-- Recent Orders Table (Mobile: #2 right under header, Desktop: Row 3 right after stat cards) -->
   <div class="col-span-1 lg:col-span-5 order-2 lg:order-3">
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-4">
       <div>
         <h2 class="text-lg font-bold text-gray-900">Recent Orders</h2>
-        <p class="text-xs text-gray-500 mt-0.5">
+        <p
+          class="text-xs text-gray-500 mt-0.5"
+          :class="{ 'hidden sm:block': !((isAdmin && adminSelectedSalesPerson !== 'all' && selectedRep) || (isSales && salesScope === 'mine')) }"
+        >
           <span v-if="isAdmin && adminSelectedSalesPerson !== 'all' && selectedRep">
             Showing orders created by <strong class="text-gray-900 font-semibold">{{ selectedRep.name }}</strong>
           </span>
           <span v-else-if="isSales && salesScope === 'mine'">
             Showing your <strong class="text-gray-900 font-semibold">personal orders</strong>
           </span>
-          <span v-else class="hidden sm:inline">
+          <span v-else>
             Showing orders across the <strong class="text-gray-900 font-semibold">entire company</strong>
           </span>
         </p>
       </div>
 
-      <div class="flex items-center gap-2.5 flex-wrap">
+      <div
+        class="flex items-center gap-2.5 flex-wrap"
+        :class="{ 'hidden md:flex': !activeStatCard && !((isAdmin && adminSelectedSalesPerson !== 'all') || (isSales && salesScope === 'mine')) }"
+      >
         <div v-if="(isAdmin && adminSelectedSalesPerson !== 'all') || (isSales && salesScope === 'mine')" class="self-start sm:self-auto">
           <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1b3b5f]/10 text-[#1b3b5f] border border-[#1b3b5f]/15">
             <UserIcon class="w-3.5 h-3.5" />
@@ -458,6 +467,7 @@ const onBatchCreated = () => {
               activeStatCard === 'pendingApproval' ? 'Pending Approval' :
               activeStatCard === 'packing' ? 'In Packing' :
               activeStatCard === 'awaitingBilling' ? 'Awaiting Billing' :
+              activeStatCard === 'pendingAck' ? 'Pending Acknowledgement' :
               'Awaiting Dispatch'
             }}</span>
             <X class="w-3.5 h-3.5" />

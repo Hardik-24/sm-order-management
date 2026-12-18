@@ -99,6 +99,7 @@ export const useAuth = () => {
   const canManageBatches = computed(() => user.value?.role === 'ADMIN' || Boolean(actionPermissions.value.canManageBatches))
   const canDownloadPartyLedger = computed(() => user.value?.role === 'ADMIN' || Boolean(actionPermissions.value.canDownloadPartyLedger))
   const canPostBusyToTally = computed(() => user.value?.role === 'ADMIN' || Boolean(actionPermissions.value.canPostBusyToTally))
+  const canViewAdminCustomers = computed(() => user.value?.role === 'ADMIN' || Boolean(actionPermissions.value.canViewAdminCustomers))
 
   return {
     user,
@@ -120,6 +121,7 @@ export const useAuth = () => {
     canManageBatches,
     canDownloadPartyLedger,
     canPostBusyToTally,
+    canViewAdminCustomers,
   }
 }
 

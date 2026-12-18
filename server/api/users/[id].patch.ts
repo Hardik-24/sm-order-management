@@ -37,7 +37,7 @@ export default defineEventHandler(async (event) => {
   if (effectiveRole === 'ADMIN') {
     allowedPages = [
       'OVERVIEW', 'ANALYTICS', 'ORDERS', 'CREATE_ORDER', 'ORDER_REQUESTS', 'CHAT',
-      'QUOTATIONS', 'APPROVE_ORDERS', 'PACKING', 'BILLING', 'DELIVERY', 'INVENTORY', 'DRIVER_PORTAL', 'CUSTOMERS', 'PRODUCTS', 'VOUCHERS', 'ADMIN'
+      'QUOTATIONS', 'PENDING_ORDERS', 'APPROVE_ORDERS', 'PACKING', 'BILLING', 'DELIVERY', 'INVENTORY', 'DRIVER_PORTAL', 'CUSTOMERS', 'PRODUCTS', 'VOUCHERS', 'ADMIN'
     ]
     actionPermissions = {
       canEditOrders: true,

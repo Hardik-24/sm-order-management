@@ -55,7 +55,7 @@ export default defineEventHandler(async (event) => {
   }
   
   const body = await readBody(event)
-  const { orderNumber, customerId, deliveryAddress, deliveryAddressId, paymentTerms, notes, isUrgent, vehicleMode, items } = body
+  const { orderNumber, customerId, deliveryAddress, deliveryAddressId, paymentTerms, poNumber, requiredDeliveryDate, notes, isUrgent, vehicleMode, items } = body
   
   // If editing a child fulfillment batch, validate batch permission and that quantities do not exceed available master order pool
   if (existingOrder.parentOrderId) {
@@ -191,6 +191,12 @@ export default defineEventHandler(async (event) => {
     ...(orderNumber && { orderNumber }),
     ...(customerId && { customerId }),
     ...(paymentTerms && { paymentTerms }),
+    ...(poNumber !== undefined && { poNumber: poNumber && String(poNumber).trim() ? String(poNumber).trim() : null }),
+    ...(requiredDeliveryDate !== undefined && {
+      requiredDeliveryDate: requiredDeliveryDate && !Number.isNaN(new Date(`${String(requiredDeliveryDate).trim()}T00:00:00.000Z`).getTime())
+        ? new Date(`${String(requiredDeliveryDate).trim()}T00:00:00.000Z`)
+        : null
+    }),
     ...(isUrgent !== undefined && { isUrgent: Boolean(isUrgent) }),
     ...(vehicleMode && { vehicleMode: (vehicleMode === 'PARTY_VEHICLE' || vehicleMode === 'THIRD_PARTY') ? vehicleMode : 'OUR_FLEET' })
   }

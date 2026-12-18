@@ -220,6 +220,9 @@ function setupRealtimeChannel() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'trips' }, (payload) => {
         triggerListeners({ type: 'DB_TRIP_CHANGE', table: 'trips', record: payload.new || payload.old })
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_settlements' }, (payload) => {
+        triggerListeners({ type: 'DB_SETTLEMENT_CHANGE', table: 'driver_settlements', record: payload.new || payload.old })
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_stops' }, (payload) => {
         triggerListeners({ type: 'DB_TRIP_STOP_CHANGE', table: 'trip_stops', record: payload.new || payload.old })
       })

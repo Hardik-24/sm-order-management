@@ -5,7 +5,23 @@ export default defineEventHandler(async (event) => {
   requireAuth(event)
 
   try {
-    const settings = await prisma.systemSetting.findMany()
+    const settings = await prisma.systemSetting.findMany({
+      where: {
+        key: {
+          in: [
+            'quotation_anonymous_mode',
+            'push_notif_storefront_requests',
+            'push_notif_order_requests',
+            'push_notif_quotations',
+            'push_notif_orders',
+            'push_notif_order_edits',
+            'push_notif_order_approvals',
+            'push_notif_packing',
+            'push_notif_delivery'
+          ]
+        }
+      }
+    })
     const map: Record<string, string> = {}
     for (const s of settings) {
       map[s.key] = s.value

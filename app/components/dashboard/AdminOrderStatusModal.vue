@@ -38,6 +38,7 @@ const billingHoldReason = ref('')
 const deliveryStatus = ref<string>('WAITING')
 const deliveryHoldReason = ref('')
 const driverName = ref('')
+const ackReceived = ref(false)
 
 // Sequential Department Pipeline Gates
 const isPackingAllowed = computed(() => isApproved.value)
@@ -65,6 +66,7 @@ const initForm = () => {
   deliveryStatus.value = props.order.deliveryStatus?.status || 'WAITING'
   deliveryHoldReason.value = props.order.deliveryStatus?.holdReason || ''
   driverName.value = props.order.deliveryStatus?.driverName || ''
+  ackReceived.value = Boolean((props.order.deliveryStatus as any)?.ackReceived)
 
   autoCalculateOverall.value = true
   overallStatus.value = props.order.overallStatus || 'CONFIRMED'
@@ -138,7 +140,7 @@ const selectBillingStatus = (val: string) => {
 
 const selectDeliveryStatus = (val: string) => {
   validationError.value = ''
-  if (['ASSIGNED', 'DISPATCHED', 'DELIVERED'].includes(val)) {
+  if (['ASSIGNED', 'DISPATCHED', 'DELIVERED', 'ACK_RECEIVED'].includes(val)) {
     if (!isApproved.value) {
       validationError.value = 'Approval Required: Order must be Approved before delivery can be assigned or completed.'
       return
@@ -152,7 +154,16 @@ const selectDeliveryStatus = (val: string) => {
       return
     }
   }
-  deliveryStatus.value = val
+  if (val === 'ACK_RECEIVED') {
+    deliveryStatus.value = 'DELIVERED'
+    ackReceived.value = true
+  } else if (val === 'DELIVERED') {
+    deliveryStatus.value = 'DELIVERED'
+    ackReceived.value = false
+  } else {
+    deliveryStatus.value = val
+    ackReceived.value = false
+  }
 }
 
 watch(billingStatus, (val) => {
@@ -203,7 +214,8 @@ const deliveryOptions = [
   { value: 'WAITING', label: 'Waiting (Reset)', desc: 'Ready for Trip Planning', badgeClass: 'bg-gray-100 text-gray-700 border-gray-200' },
   { value: 'ASSIGNED', label: 'Assigned', desc: 'Driver Assigned to Trip', badgeClass: 'bg-blue-50 text-blue-700 border-blue-200' },
   { value: 'DISPATCHED', label: 'Dispatched', desc: 'In Transit / On Road', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  { value: 'DELIVERED', label: 'Delivered', desc: 'Manual / Handover Done', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  { value: 'DELIVERED', label: 'Delivered', desc: 'Delivered (Ack Pending)', badgeClass: 'bg-purple-50 text-purple-700 border-purple-200' },
+  { value: 'ACK_RECEIVED', label: 'Ack Received', desc: 'Signed Receipt Collected', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   { value: 'ON_HOLD', label: 'On Hold', desc: 'Logistics Hold', badgeClass: 'bg-orange-50 text-orange-700 border-orange-200' }
 ]
 
@@ -239,6 +251,7 @@ const changedCount = computed(() => {
   if (invoiceNumber.value.trim() !== (props.order.billingStatus?.invoiceNumber || '')) count++
   if (deliveryStatus.value !== (props.order.deliveryStatus?.status || 'WAITING')) count++
   if (driverName.value.trim() !== (props.order.deliveryStatus?.driverName || '')) count++
+  if (deliveryStatus.value === 'DELIVERED' && ackReceived.value !== Boolean((props.order.deliveryStatus as any)?.ackReceived)) count++
   if (!autoCalculateOverall.value && overallStatus.value !== props.order.overallStatus) count++
   if (notes.value.trim()) count++
   return count
@@ -285,6 +298,7 @@ const submitStatusUpdate = async () => {
       deliveryStatus: deliveryStatus.value,
       deliveryHoldReason: deliveryStatus.value === 'ON_HOLD' ? deliveryHoldReason.value.trim() : undefined,
       driverName: ['DELIVERED', 'DISPATCHED', 'ASSIGNED'].includes(deliveryStatus.value) ? driverName.value.trim() : undefined,
+      ackReceived: deliveryStatus.value === 'DELIVERED' ? ackReceived.value : false,
       autoCalculateOverall: autoCalculateOverall.value,
       overallStatus: autoCalculateOverall.value ? projectedOverallStatus.value : overallStatus.value,
       notes: notes.value.trim() || undefined
@@ -555,7 +569,7 @@ const submitStatusUpdate = async () => {
               <span>To dispatch via Our Fleet with driver GPS tracking, use the Trip Planner on the Delivery page. Setting status here is for manual/offline record corrections.</span>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 pt-1">
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1">
               <button
                 v-for="opt in deliveryOptions"
                 :key="opt.value"
@@ -563,13 +577,19 @@ const submitStatusUpdate = async () => {
                 @click="selectDeliveryStatus(opt.value)"
                 class="px-3 py-2 rounded-lg text-left border transition relative"
                 :class="[
-                  deliveryStatus === opt.value ? 'bg-[#1b3b5f] text-white border-[#1b3b5f] shadow-xs' : 'bg-white text-gray-800 border-gray-200 hover:bg-gray-50',
-                  ['ASSIGNED', 'DISPATCHED', 'DELIVERED'].includes(opt.value) && !isDeliveryAllowed ? 'opacity-50 cursor-not-allowed bg-gray-50/80' : 'cursor-pointer'
+                  (opt.value === 'ACK_RECEIVED'
+                    ? (deliveryStatus === 'DELIVERED' && ackReceived)
+                    : opt.value === 'DELIVERED'
+                      ? (deliveryStatus === 'DELIVERED' && !ackReceived)
+                      : deliveryStatus === opt.value)
+                    ? 'bg-[#1b3b5f] text-white border-[#1b3b5f] shadow-xs'
+                    : 'bg-white text-gray-800 border-gray-200 hover:bg-gray-50',
+                  ['ASSIGNED', 'DISPATCHED', 'DELIVERED', 'ACK_RECEIVED'].includes(opt.value) && !isDeliveryAllowed ? 'opacity-50 cursor-not-allowed bg-gray-50/80' : 'cursor-pointer'
                 ]"
               >
                 <div class="flex items-center justify-between">
                   <div class="font-bold text-xs">{{ opt.label }}</div>
-                  <Lock v-if="['ASSIGNED', 'DISPATCHED', 'DELIVERED'].includes(opt.value) && !isDeliveryAllowed" class="w-3 h-3 text-amber-600" />
+                  <Lock v-if="['ASSIGNED', 'DISPATCHED', 'DELIVERED', 'ACK_RECEIVED'].includes(opt.value) && !isDeliveryAllowed" class="w-3 h-3 text-amber-600" />
                 </div>
                 <div class="text-[10px] opacity-80 mt-0.5 truncate">{{ opt.desc }}</div>
               </button>

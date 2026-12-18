@@ -5,18 +5,36 @@
     :class="isSidebarCollapsed ? 'w-[80px]' : 'w-[260px]'"
   >
     <!-- Header (Logo + Toggle) -->
-    <div class="flex items-center w-full shrink-0" :class="isSidebarCollapsed ? 'justify-center pt-6' : 'justify-between px-6 pt-6'">
-      <div v-if="!isSidebarCollapsed" class="flex items-center cursor-pointer group" @mouseenter="onLogoHover">
-        <span ref="logoTextRef" class="text-sm tracking-widest uppercase flex items-center gap-1.5 select-none py-0.5">
-          <span class="brand-silicon font-light text-gray-400 transition-colors group-hover:text-sky-300">SILICON</span> 
-          <span class="brand-marketing font-bold text-gray-100 transition-colors group-hover:text-white">MARKETING</span>
-        </span>
+    <div class="flex flex-col w-full shrink-0" :class="isSidebarCollapsed ? 'items-center pt-4' : 'px-6 pt-4'">
+      <div class="flex items-center w-full mb-1" :class="isSidebarCollapsed ? 'justify-center' : 'justify-start'">
+        <button
+          @click="showSuggestionsModal = true"
+          class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#242424] border border-gray-800 text-sky-400 hover:text-sky-300 hover:bg-[#182d47] hover:border-sky-500/40 transition-colors"
+          title="OMS Suggestions &amp; Changes"
+        >
+          <Info class="w-3.5 h-3.5" />
+        </button>
       </div>
-      <button @click="isSidebarCollapsed = !isSidebarCollapsed" class="text-gray-500 hover:text-white transition-colors p-1.5 rounded-md hover:bg-gray-800">
-        <PanelLeft v-if="isSidebarCollapsed" class="w-5 h-5" />
-        <PanelLeftClose v-else class="w-5 h-5" />
-      </button>
+      <div class="flex items-center w-full" :class="isSidebarCollapsed ? 'justify-center' : 'justify-between'">
+        <div v-if="!isSidebarCollapsed" class="flex items-center cursor-pointer group" @mouseenter="onLogoHover">
+          <span ref="logoTextRef" class="text-sm tracking-widest uppercase flex items-center gap-1.5 select-none py-0.5">
+            <span class="brand-silicon font-light text-gray-400 transition-colors group-hover:text-sky-300">SILICON</span> 
+            <span class="brand-marketing font-bold text-gray-100 transition-colors group-hover:text-white">MARKETING</span>
+          </span>
+        </div>
+        <button @click="isSidebarCollapsed = !isSidebarCollapsed" class="text-gray-500 hover:text-white transition-colors p-1.5 rounded-md hover:bg-gray-800">
+          <PanelLeft v-if="isSidebarCollapsed" class="w-5 h-5" />
+          <PanelLeftClose v-else class="w-5 h-5" />
+        </button>
+      </div>
     </div>
+
+    <OmsSuggestionsModal
+      :open="showSuggestionsModal"
+      :user-id="user?.id"
+      :user-name="user?.name"
+      @close="showSuggestionsModal = false"
+    />
 
     <!-- Navigation Area -->
     <div ref="navContainerRef" class="flex-1 p-4 flex flex-col gap-6 overflow-y-auto overflow-x-hidden no-scrollbar mt-2">
@@ -44,9 +62,9 @@
         </nav>
       </div>
 
-      <!-- OPERATIONS -->
-      <div v-if="(['ADMIN', 'SUPERVISOR', 'SALES'].includes(user?.role || '') && canAccessRoute('/dashboard/orders/create')) || (['ADMIN', 'SUPERVISOR', 'SALES'].includes(user?.role || '') && canAccessRoute('/dashboard/approve-orders')) || canAccessRoute('/dashboard/packing') || canAccessRoute('/dashboard/billing') || canAccessRoute('/dashboard/delivery') || canAccessRoute('/dashboard/inventory') || canAccessDriverApp">
-        <h3 v-if="!isSidebarCollapsed" class="mb-3 px-3 text-[10px] font-bold uppercase tracking-widest text-gray-500 whitespace-nowrap">OPERATIONS</h3>
+      <!-- CREATE -->
+      <div v-if="(['ADMIN', 'SUPERVISOR', 'SALES'].includes(user?.role || '') && canAccessRoute('/dashboard/orders/create')) || (user?.role === 'ADMIN' && canAccessRoute('/dashboard/orders/quick')) || canAccessRoute('/dashboard/quotations')">
+        <h3 v-if="!isSidebarCollapsed" class="mb-3 px-3 text-[10px] font-bold uppercase tracking-widest text-gray-500 whitespace-nowrap">CREATE</h3>
         <div v-else class="mb-3 h-3 flex justify-center border-b border-gray-800 mx-2"></div>
         <nav class="flex flex-col gap-1">
           <NuxtLink v-if="['ADMIN', 'SUPERVISOR', 'SALES'].includes(user?.role || '') && canAccessRoute('/dashboard/orders/create')" to="/dashboard/orders/create" title="Create Order" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/orders/create') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
@@ -59,6 +77,30 @@
               <span>Quick Order</span>
               <span class="text-[8px] font-bold px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30">BETA</span>
             </span>
+          </NuxtLink>
+          <NuxtLink v-if="canAccessRoute('/dashboard/quotations')" to="/dashboard/quotations?create=1" @click="handleCreateQuotationNav" title="Create Quotation" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/quotations?create=1') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
+            <Calculator class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/quotations?create=1') ? 'text-sky-400' : 'text-gray-400'" />
+            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Create Quotation</span>
+          </NuxtLink>
+        </nav>
+      </div>
+
+      <!-- OPERATIONS -->
+      <div v-if="canAccessRoute('/dashboard/orders') || canAccessRoute('/dashboard/quotations') || canAccessRoute('/dashboard/pending-orders') || (['ADMIN', 'SUPERVISOR', 'SALES'].includes(user?.role || '') && canAccessRoute('/dashboard/approve-orders')) || canAccessRoute('/dashboard/packing') || canAccessRoute('/dashboard/billing') || canAccessRoute('/dashboard/delivery') || canAccessRoute('/dashboard/driver-settlement') || canAccessDriverApp">
+        <h3 v-if="!isSidebarCollapsed" class="mb-3 px-3 text-[10px] font-bold uppercase tracking-widest text-gray-500 whitespace-nowrap">OPERATIONS</h3>
+        <div v-else class="mb-3 h-3 flex justify-center border-b border-gray-800 mx-2"></div>
+        <nav class="flex flex-col gap-1">
+          <NuxtLink v-if="canAccessRoute('/dashboard/orders')" to="/dashboard/orders" title="Orders" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/orders') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
+            <ClipboardList class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/orders') ? 'text-sky-400' : 'text-gray-400'" />
+            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Orders</span>
+          </NuxtLink>
+          <NuxtLink v-if="canAccessRoute('/dashboard/quotations')" to="/dashboard/quotations" title="Quotations" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/quotations') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
+            <Calculator class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/quotations') ? 'text-sky-400' : 'text-gray-400'" />
+            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Quotations</span>
+          </NuxtLink>
+          <NuxtLink v-if="canAccessRoute('/dashboard/pending-orders')" to="/dashboard/pending-orders" title="Pending Orders" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/pending-orders') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
+            <Clock class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/pending-orders') ? 'text-sky-400' : 'text-gray-400'" />
+            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Pending Orders</span>
           </NuxtLink>
           <NuxtLink v-if="['ADMIN', 'SUPERVISOR', 'SALES'].includes(user?.role || '') && canAccessRoute('/dashboard/approve-orders')" to="/dashboard/approve-orders" title="Approve Orders" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/approve-orders') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
             <CheckCheck class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/approve-orders') ? 'text-sky-400' : 'text-gray-400'" />
@@ -76,9 +118,9 @@
             <Truck class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/delivery') ? 'text-sky-400' : 'text-gray-400'" />
             <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Delivery</span>
           </NuxtLink>
-          <NuxtLink v-if="canAccessRoute('/dashboard/inventory')" to="/dashboard/inventory" title="Stock Status" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/inventory') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
-            <Boxes class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/inventory') ? 'text-sky-400' : 'text-gray-400'" />
-            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Stock Status</span>
+          <NuxtLink v-if="canAccessRoute('/dashboard/driver-settlement')" to="/dashboard/driver-settlement" title="Driver Settlement" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/driver-settlement') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
+            <Wallet class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/driver-settlement') ? 'text-sky-400' : 'text-gray-400'" />
+            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Driver Settlement</span>
           </NuxtLink>
           <NuxtLink v-if="canAccessDriverApp" to="/driver" target="_blank" title="Driver Portal" class="flex items-center gap-3 rounded-md py-2 text-sm transition-colors text-sky-400 hover:bg-gray-800/50 hover:text-sky-300" :class="[isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
             <Navigation class="shrink-0 w-4 h-4" />
@@ -87,18 +129,18 @@
         </nav>
       </div>
 
-      <!-- DASHBOARD -->
-      <div v-if="canAccessRoute('/dashboard/analytics') || canAccessRoute('/dashboard/orders') || canAccessRoute('/dashboard/order-requests') || canAccessRoute('/dashboard/quotations') || canAccessRoute('/dashboard/chat')">
-        <h3 v-if="!isSidebarCollapsed" class="mb-3 px-3 text-[10px] font-bold uppercase tracking-widest text-gray-500 whitespace-nowrap">DASHBOARD</h3>
+      <!-- DATA -->
+      <div v-if="canAccessRoute('/dashboard/inventory') || canAccessRoute('/dashboard/analytics') || canAccessRoute('/dashboard/order-requests') || canAccessRoute('/dashboard/customers') || canAccessRoute('/dashboard/products') || canAccessRoute('/dashboard/chat') || canAccessRoute('/dashboard/vouchers') || canAccessRoute('/dashboard/reports') || canAccessRoute('/dashboard/syncing')">
+        <h3 v-if="!isSidebarCollapsed" class="mb-3 px-3 text-[10px] font-bold uppercase tracking-widest text-gray-500 whitespace-nowrap">DATA</h3>
         <div v-else class="mb-3 h-3 flex justify-center border-b border-gray-800 mx-2"></div>
         <nav class="flex flex-col gap-1">
+          <NuxtLink v-if="canAccessRoute('/dashboard/inventory')" to="/dashboard/inventory" title="Stock Status" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/inventory') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
+            <Boxes class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/inventory') ? 'text-sky-400' : 'text-gray-400'" />
+            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Stock Status</span>
+          </NuxtLink>
           <NuxtLink v-if="canAccessRoute('/dashboard/analytics')" to="/dashboard/analytics" title="Analytics" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/analytics') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
             <BarChart3 class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/analytics') ? 'text-sky-400' : 'text-gray-400'" />
             <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Analytics</span>
-          </NuxtLink>
-          <NuxtLink v-if="canAccessRoute('/dashboard/orders')" to="/dashboard/orders" title="Orders" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/orders') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
-            <ClipboardList class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/orders') ? 'text-sky-400' : 'text-gray-400'" />
-            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Orders</span>
           </NuxtLink>
           <NuxtLink v-if="canAccessRoute('/dashboard/order-requests')" to="/dashboard/order-requests" title="Order Requests" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors relative" :class="[isLinkActive('/dashboard/order-requests') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
             <Inbox class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/order-requests') ? 'text-sky-400' : 'text-gray-400'" />
@@ -108,37 +150,29 @@
             </span>
             <span v-if="pendingRequestsCount > 0 && isSidebarCollapsed" class="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#1c1c1c]"></span>
           </NuxtLink>
-          <NuxtLink v-if="canAccessRoute('/dashboard/quotations')" to="/dashboard/quotations" title="Quotations" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/quotations') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
-            <Calculator class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/quotations') ? 'text-sky-400' : 'text-gray-400'" />
-            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Quotations</span>
-          </NuxtLink>
-          <NuxtLink v-if="canAccessRoute('/dashboard/chat')" to="/dashboard/chat" title="Team Chat" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/chat') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
-            <MessageSquare class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/chat') ? 'text-sky-400' : 'text-gray-400'" />
-            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Team Chat</span>
-          </NuxtLink>
-        </nav>
-      </div>
-
-      <!-- DATA -->
-      <div v-if="canAccessRoute('/dashboard/customers') || canAccessRoute('/dashboard/products') || canAccessRoute('/dashboard/vouchers') || canAccessRoute('/dashboard/reports')">
-        <h3 v-if="!isSidebarCollapsed" class="mb-3 px-3 text-[10px] font-bold uppercase tracking-widest text-gray-500 whitespace-nowrap">DATA</h3>
-        <div v-else class="mb-3 h-3 flex justify-center border-b border-gray-800 mx-2"></div>
-        <nav class="flex flex-col gap-1">
-          <NuxtLink v-if="canAccessRoute('/dashboard/customers')" to="/dashboard/customers" title="Customers" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/customers') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
+          <NuxtLink v-if="canAccessRoute('/dashboard/customers')" to="/dashboard/customers" title="Parties" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/customers') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
             <User class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/customers') ? 'text-sky-400' : 'text-gray-400'" />
-            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Customers</span>
+            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Parties</span>
           </NuxtLink>
           <NuxtLink v-if="canAccessRoute('/dashboard/products')" to="/dashboard/products" title="Products" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/products') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
             <Box class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/products') ? 'text-sky-400' : 'text-gray-400'" />
             <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Products</span>
           </NuxtLink>
+          <NuxtLink v-if="canAccessRoute('/dashboard/chat')" to="/dashboard/chat" title="Team Chat" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/chat') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
+            <MessageSquare class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/chat') ? 'text-sky-400' : 'text-gray-400'" />
+            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Team Chat</span>
+          </NuxtLink>
           <NuxtLink v-if="canAccessRoute('/dashboard/vouchers')" to="/dashboard/vouchers" title="BUSY Vouchers" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/vouchers') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
             <Receipt class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/vouchers') ? 'text-sky-400' : 'text-gray-400'" />
             <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">BUSY Vouchers</span>
           </NuxtLink>
-          <NuxtLink v-if="canAccessRoute('/dashboard/reports')" to="/dashboard/reports" title="Reports & Syncing" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/reports') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
+          <NuxtLink v-if="canAccessRoute('/dashboard/reports')" to="/dashboard/reports" title="Reports" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/reports') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
             <FileSpreadsheet class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/reports') ? 'text-sky-400' : 'text-gray-400'" />
-            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Reports & Syncing</span>
+            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Reports</span>
+          </NuxtLink>
+          <NuxtLink v-if="canAccessRoute('/dashboard/syncing')" to="/dashboard/syncing" title="Syncing" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/syncing') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
+            <RefreshCw class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/syncing') ? 'text-sky-400' : 'text-gray-400'" />
+            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Syncing</span>
           </NuxtLink>
         </nav>
       </div>
@@ -266,6 +300,22 @@
             </NuxtLink>
 
             <NuxtLink
+              v-if="canAccessRoute('/dashboard/pending-orders')"
+              to="/dashboard/pending-orders"
+              @click="onSheetItemClick"
+              class="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#242424] hover:bg-[#2a2a2a] border border-gray-800/80 transition-all active:scale-[0.98]"
+              :class="{ 'ring-1 ring-sky-500/60 bg-[#182d47]/50 border-sky-500/40 text-sky-300': isLinkActive('/dashboard/pending-orders') }"
+            >
+              <div class="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-400 border border-sky-500/20 flex items-center justify-center shrink-0">
+                <Clock class="w-4 h-4" />
+              </div>
+              <div class="flex flex-col min-w-0">
+                <span class="text-xs font-semibold text-gray-100 leading-tight">Pending Orders</span>
+                <span class="text-[10px] text-gray-400 leading-tight mt-0.5">Item-level tracking</span>
+              </div>
+            </NuxtLink>
+
+            <NuxtLink
               v-if="['ADMIN', 'SUPERVISOR', 'SALES'].includes(user?.role || '') && canAccessRoute('/dashboard/approve-orders')"
               to="/dashboard/approve-orders"
               @click="onSheetItemClick"
@@ -331,6 +381,22 @@
               <div class="flex flex-col min-w-0">
                 <span class="text-xs font-semibold text-gray-100 leading-tight">Delivery</span>
                 <span class="text-[10px] text-gray-400 leading-tight mt-0.5">Dispatch & transit</span>
+              </div>
+            </NuxtLink>
+
+            <NuxtLink
+              v-if="canAccessRoute('/dashboard/driver-settlement')"
+              to="/dashboard/driver-settlement"
+              @click="onSheetItemClick"
+              class="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#242424] hover:bg-[#2a2a2a] border border-gray-800/80 transition-all active:scale-[0.98]"
+              :class="{ 'ring-1 ring-sky-500/60 bg-[#182d47]/50 border-sky-500/40 text-sky-300': isLinkActive('/dashboard/driver-settlement') }"
+            >
+              <div class="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0">
+                <Wallet class="w-4 h-4" />
+              </div>
+              <div class="flex flex-col min-w-0">
+                <span class="text-xs font-semibold text-gray-100 leading-tight">Driver Settlement</span>
+                <span class="text-[10px] text-gray-400 leading-tight mt-0.5">Approve &amp; settle pay</span>
               </div>
             </NuxtLink>
 
@@ -521,8 +587,8 @@
                 <User class="w-4 h-4" />
               </div>
               <div class="flex flex-col min-w-0">
-                <span class="text-xs font-semibold text-gray-100 leading-tight">Customers</span>
-                <span class="text-[10px] text-gray-400 leading-tight mt-0.5">Client directory</span>
+                <span class="text-xs font-semibold text-gray-100 leading-tight">Parties</span>
+                <span class="text-[10px] text-gray-400 leading-tight mt-0.5">Customers &amp; suppliers</span>
               </div>
             </NuxtLink>
 
@@ -581,7 +647,7 @@
               v-if="canAccessRoute('/dashboard/reports')"
               to="/dashboard/reports"
               @click="onSheetItemClick"
-              class="col-span-2 flex items-center justify-between p-2.5 rounded-xl bg-[#242424] hover:bg-[#2a2a2a] border border-gray-800/80 transition-all active:scale-[0.98]"
+              class="flex items-center justify-between p-2.5 rounded-xl bg-[#242424] hover:bg-[#2a2a2a] border border-gray-800/80 transition-all active:scale-[0.98]"
               :class="{ 'ring-1 ring-sky-500/60 bg-[#182d47]/50 border-sky-500/40 text-sky-300': isLinkActive('/dashboard/reports') }"
             >
               <div class="flex items-center gap-2.5">
@@ -589,8 +655,27 @@
                   <FileSpreadsheet class="w-4 h-4" />
                 </div>
                 <div class="flex flex-col min-w-0">
-                  <span class="text-xs font-semibold text-gray-100">Reports & Syncing</span>
-                  <span class="text-[10px] text-gray-400">Party ledgers, statements & Tally sync</span>
+                  <span class="text-xs font-semibold text-gray-100">Reports</span>
+                  <span class="text-[10px] text-gray-400">Party ledgers &amp; statements</span>
+                </div>
+              </div>
+              <ChevronRight class="w-4 h-4 text-gray-500" />
+            </NuxtLink>
+
+            <NuxtLink
+              v-if="canAccessRoute('/dashboard/syncing')"
+              to="/dashboard/syncing"
+              @click="onSheetItemClick"
+              class="flex items-center justify-between p-2.5 rounded-xl bg-[#242424] hover:bg-[#2a2a2a] border border-gray-800/80 transition-all active:scale-[0.98]"
+              :class="{ 'ring-1 ring-sky-500/60 bg-[#182d47]/50 border-sky-500/40 text-sky-300': isLinkActive('/dashboard/syncing') }"
+            >
+              <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center justify-center shrink-0">
+                  <RefreshCw class="w-4 h-4" />
+                </div>
+                <div class="flex flex-col min-w-0">
+                  <span class="text-xs font-semibold text-gray-100">Syncing</span>
+                  <span class="text-[10px] text-gray-400">BUSY to Tally posting</span>
                 </div>
               </div>
               <ChevronRight class="w-4 h-4 text-gray-500" />
@@ -660,6 +745,24 @@
               </div>
               <ChevronRight class="w-4 h-4 text-gray-500" />
             </NuxtLink>
+
+            <!-- Suggestions & Changes button -->
+            <button
+              type="button"
+              @click="closeMobileSheet(); showSuggestionsModal = true"
+              class="w-full flex items-center justify-between p-3 rounded-xl bg-[#242424] hover:bg-[#2a2a2a] border border-gray-800/80 transition-colors cursor-pointer active:scale-[0.99]"
+            >
+              <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-400 border border-sky-500/20 flex items-center justify-center shrink-0">
+                  <Info class="w-4 h-4" />
+                </div>
+                <div class="flex flex-col text-left">
+                  <span class="text-xs font-semibold text-gray-100">Suggestions &amp; Changes</span>
+                  <span class="text-[10px] text-gray-400">Post ideas or required updates</span>
+                </div>
+              </div>
+              <ChevronRight class="w-4 h-4 text-gray-500" />
+            </button>
 
             <!-- Logout button -->
             <button
@@ -856,6 +959,8 @@
 <script setup lang="ts">
 import { 
   Home,
+  Clock,
+  RefreshCw,
   LayoutDashboard, 
   BarChart3,
   ClipboardList, 
@@ -887,8 +992,13 @@ import {
   ExternalLink,
   PlusCircle,
   Zap,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Wallet
 } from 'lucide-vue-next'
+import { Info } from 'lucide-vue-next'
+import OmsSuggestionsModal from './OmsSuggestionsModal.vue'
+
+const showSuggestionsModal = ref(false)
 import { useRoute } from 'vue-router'
 import { watch, ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import gsap from 'gsap'
@@ -945,12 +1055,14 @@ watch(isMobileMenuOpen, (open) => {
 const hasOperationsAccess = computed(() => {
   const canOrders = canAccessRoute('/dashboard/orders')
   const canQuotes = canAccessRoute('/dashboard/quotations')
+  const canPendingOrders = canAccessRoute('/dashboard/pending-orders')
   const canApprove = ['ADMIN', 'SUPERVISOR', 'SALES'].includes(user.value?.role || '') && canAccessRoute('/dashboard/approve-orders')
   const canPack = canAccessRoute('/dashboard/packing')
   const canBill = canAccessRoute('/dashboard/billing')
   const canDeliver = canAccessRoute('/dashboard/delivery')
+  const canDriverSettlement = canAccessRoute('/dashboard/driver-settlement')
   const canDriver = canAccessDriverApp.value
-  return canOrders || canQuotes || canApprove || canPack || canBill || canDeliver || canDriver
+  return canOrders || canQuotes || canPendingOrders || canApprove || canPack || canBill || canDeliver || canDriverSettlement || canDriver
 })
 
 // Tab 2: Create access
@@ -975,6 +1087,7 @@ const hasDataReportsAccess = computed(() => {
     '/dashboard/products',
     '/dashboard/vouchers',
     '/dashboard/reports',
+    '/dashboard/syncing',
     '/dashboard/chat'
   ]
   return routes.some(r => canAccessRoute(r))
@@ -1029,10 +1142,12 @@ const isOperationsActive = computed(() => {
   const opsRoutes = [
     '/dashboard/orders',
     '/dashboard/quotations',
+    '/dashboard/pending-orders',
     '/dashboard/approve-orders',
     '/dashboard/packing',
     '/dashboard/billing',
-    '/dashboard/delivery'
+    '/dashboard/delivery',
+    '/dashboard/driver-settlement'
   ]
   return opsRoutes.some(p => route.path.startsWith(p)) || route.path.startsWith('/driver')
 })
@@ -1053,7 +1168,8 @@ const isDataActive = computed(() => {
     '/dashboard/customers',
     '/dashboard/products',
     '/dashboard/vouchers',
-    '/dashboard/reports'
+    '/dashboard/reports',
+    '/dashboard/syncing'
   ]
   return dataRoutes.some(p => route.path.startsWith(p))
 })
@@ -1071,6 +1187,8 @@ const isLinkActive = (path: string) => {
   if (path === '/dashboard/orders') return route.path.startsWith('/dashboard/orders') && route.path !== '/dashboard/orders/create' && route.path !== '/dashboard/orders/quick'
   if (path === '/dashboard/orders/create') return route.path === '/dashboard/orders/create'
   if (path === '/dashboard/orders/quick') return route.path === '/dashboard/orders/quick'
+  if (path === '/dashboard/quotations?create=1') return route.path.startsWith('/dashboard/quotations') && (route.query.create === '1' || route.query.create === 'true')
+  if (path === '/dashboard/quotations') return route.path.startsWith('/dashboard/quotations') && route.query.create !== '1' && route.query.create !== 'true'
   return route.path.startsWith(path)
 }
 

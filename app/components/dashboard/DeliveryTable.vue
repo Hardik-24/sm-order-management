@@ -115,6 +115,14 @@ onMounted(() => {
   triggerRowAnimation(true)
 })
 
+const isOrderAvailableForTrip = (order: any) => {
+  const status = order?.deliveryStatus?.status
+  const hasTripStop = Array.isArray(order?.tripStops) && order.tripStops.length > 0
+  const hasDriver = Boolean(order?.deliveryDriver || order?.deliveryStatus?.driverName)
+  if (hasTripStop || hasDriver) return false
+  return !status || status === 'WAITING' || status === 'PENDING'
+}
+
 const isHandoverModalOpen = ref(false)
 const activeOrderForHandover = ref<any>(null)
 
@@ -603,8 +611,8 @@ const saveDriverAssignment = async () => {
                       <span>Route Map</span>
                     </button>
 
-                    <!-- Trip Selection Button (For orders waiting/ready for trip) -->
-                    <template v-else-if="order.deliveryStatus?.status === 'WAITING' || !order.deliveryStatus || order.deliveryStatus?.status === 'PENDING' || order.deliveryStatus?.status === 'ASSIGNED'">
+                    <!-- Trip Selection Button (Only for unassigned orders waiting for trip) -->
+                    <template v-else-if="isOrderAvailableForTrip(order)">
                       <!-- Selected in Trip draft -->
                       <button
                         v-if="selectedTripOrderIds?.includes(order.id)"
@@ -853,7 +861,7 @@ const saveDriverAssignment = async () => {
               </button>
 
               <!-- Trip Selection / Unassigned Actions -->
-              <template v-else-if="!order.deliveryDriver && (!order.deliveryStatus || order.deliveryStatus.status === 'WAITING' || order.deliveryStatus.status === 'PENDING')">
+              <template v-else-if="isOrderAvailableForTrip(order)">
                 <!-- Added in Trip -->
                 <button
                   v-if="selectedTripOrderIds?.includes(order.id)"

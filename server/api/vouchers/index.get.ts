@@ -1,10 +1,17 @@
 import { requireAuth } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
 import { buildMultiTokenPrismaOr } from '~~/server/utils/search'
+import {
+  normalizeVoucherItems,
+  loadCostMapsForItems,
+  computeVoucherProfitability
+} from '~~/server/utils/voucherProfitability'
+import { getRestrictedAdminCustomers } from '~~/server/utils/adminCustomers'
 
 export default defineEventHandler(async (event) => {
   await requireAuth(event)
   const query = getQuery(event)
+  const restricted = await getRestrictedAdminCustomers(event)
 
   const search = typeof query.search === 'string' ? query.search.trim() : ''
   const series = typeof query.series === 'string' ? query.series.trim().toUpperCase() : 'ALL'
@@ -17,6 +24,17 @@ export default defineEventHandler(async (event) => {
   const skip = (page - 1) * limit
 
   const where: any = { voucherType: 9 }
+  const extraAnd: any[] = []
+  if (restricted && restricted.ids.length > 0) {
+    const codes = Array.from(restricted.codesLower)
+    if (codes.length > 0) {
+      extraAnd.push({ OR: [{ customerCode: null }, { customerCode: { notIn: codes, mode: 'insensitive' } }] })
+    }
+    const names = Array.from(restricted.namesLower)
+    if (names.length > 0) {
+      extraAnd.push({ customerName: { notIn: names, mode: 'insensitive' } })
+    }
+  }
 
   if (series && series !== 'ALL') {
     where.series = series
@@ -33,8 +51,10 @@ export default defineEventHandler(async (event) => {
       { customerCode: { contains: token, mode: 'insensitive' } },
     ])
     if (multiTokenFilter) {
-      where.AND = multiTokenFilter.AND
+      where.AND = [...extraAnd, ...(Array.isArray(multiTokenFilter.AND) ? multiTokenFilter.AND : [multiTokenFilter.AND])]
     }
+  } else if (extraAnd.length > 0) {
+    where.AND = extraAnd
   }
 
   if (dateFrom || dateTo) {
@@ -90,7 +110,68 @@ export default defineEventHandler(async (event) => {
     const lastSyncedSetting = results[3]
 
     const totalTaxable = Number(summary._sum.taxableAmount || 0)
-    const totalGrossProfit = Number(summary._sum.grossProfit || 0)
+    let totalGrossProfit = Number(summary._sum.grossProfit || 0)
+
+    // Self-heal any matching sales vouchers whose grossProfit is still 0 after Busy sync
+    const zeroWhere = {
+      AND: [
+        where,
+        { taxableAmount: { gt: 0 } },
+        { OR: [{ grossProfit: 0 }, { grossProfit: null }] }
+      ]
+    }
+    const zeroVouchers = await prisma.busyVoucher.findMany({
+      where: zeroWhere,
+      take: 60,
+      orderBy: { voucherDate: 'desc' },
+      select: { id: true, taxAmount: true, items: true }
+    })
+
+    const healedMap = new Map<string, { grossProfit: number; marginPercent: number }>()
+    if (zeroVouchers.length > 0) {
+      const allNames: string[] = []
+      const allSkus: string[] = []
+      const normalizedByVoucher = zeroVouchers.map((zv) => {
+        const items = normalizeVoucherItems(zv.items)
+        for (const it of items) {
+          if (it.name) allNames.push(it.name)
+          if (it.sku) allSkus.push(it.sku)
+        }
+        return { zv, items }
+      })
+
+      if (allNames.length > 0 || allSkus.length > 0) {
+        const { prodMap, purMap } = await loadCostMapsForItems(allNames, allSkus)
+        const updates: Promise<any>[] = []
+
+        for (const { zv, items } of normalizedByVoucher) {
+          if (items.length === 0) continue
+          const { profitability } = computeVoucherProfitability(zv, items, prodMap, purMap)
+          if (profitability.hasCostData) {
+            healedMap.set(zv.id, {
+              grossProfit: profitability.grossProfit,
+              marginPercent: profitability.marginPercent
+            })
+            totalGrossProfit += profitability.grossProfit
+            updates.push(
+              prisma.busyVoucher.update({
+                where: { id: zv.id },
+                data: {
+                  grossProfit: profitability.grossProfit,
+                  marginPercent: profitability.marginPercent
+                }
+              }).catch(() => {})
+            )
+          }
+        }
+
+        if (updates.length > 0) {
+          await Promise.all(updates)
+        }
+      }
+    }
+
+    totalGrossProfit = Math.round(totalGrossProfit * 100) / 100
     const overallMargin = totalTaxable > 0 ? Math.round(((totalGrossProfit / totalTaxable) * 100) * 100) / 100 : 0
 
     const stats = {
@@ -106,13 +187,12 @@ export default defineEventHandler(async (event) => {
     }
 
     const normalizedVouchers = vouchers.map((v: any) => {
-      let items = v.items
-      if (!Array.isArray(items)) {
-        items = items && typeof items === 'object' ? [items] : []
-      }
-      items = items.filter((it: any) => it && typeof it === 'object' && Object.keys(it).length > 0 && it.name)
+      const healed = healedMap.get(v.id)
+      const items = normalizeVoucherItems(v.items)
       return {
         ...v,
+        grossProfit: healed ? healed.grossProfit : v.grossProfit,
+        marginPercent: healed ? healed.marginPercent : v.marginPercent,
         items,
         itemCount: items.length
       }

@@ -236,6 +236,7 @@ model Customer {
   @@index([phone])
   @@index([gstNumber])
   @@index([name])
+  @@index([customerManagerId])
   @@map("customers")
 }
 
@@ -256,6 +257,7 @@ model CustomerAddress {
 
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
+  @@index([customerId])
   @@map("customer_addresses")
 }
 
@@ -294,8 +296,10 @@ model Order {
   cancelReason      String?
   cancelledById     String?
   cancelledAt       DateTime?
-  paymentTerms      String
-  notes             String?
+  paymentTerms         String
+  poNumber             String?
+  requiredDeliveryDate DateTime?
+  notes                String?
   totalAmount       Decimal         @db.Decimal(12, 2)
   overallStatus     OrderStatus     @default(CONFIRMED)
   parentOrderId     String?
@@ -325,8 +329,10 @@ model Order {
   @@index([orderDate])
   @@index([overallStatus])
   @@index([customerId])
+  @@index([salesPersonId])
   @@index([parentOrderId])
   @@index([isBatchOnHold])
+  @@index([createdAt(sort: Desc)])
   @@map("orders")
 }
 
@@ -350,11 +356,14 @@ model OrderItem {
   itemNotes        String?
   isPacked         Boolean  @default(false)
   isBusySynced     Boolean  @default(true)
+  isShortClosed    Boolean  @default(false)
 
   // Relations
   order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product Product @relation(fields: [productId], references: [id])
 
+  @@index([orderId])
+  @@index([productId])
   @@map("order_items")
 }
 
@@ -403,10 +412,15 @@ model DeliveryStatus {
   status       DeliveryState @default(WAITING)
   driverName   String?
   dispatchDate DateTime?
-  eta          DateTime?
-  deliveredAt  DateTime?
-  holdReason   String?
-  createdAt    DateTime      @default(now())
+  eta             DateTime?
+  deliveredAt     DateTime?
+  holdReason      String?
+  ackReceived     Boolean       @default(false)
+  ackReceivedAt   DateTime?
+  ackReceivedById String?
+  ackReceivedBy   String?
+  ackNotes        String?
+  createdAt       DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
   // Relations
@@ -429,6 +443,9 @@ model OrderTimeline {
   order       Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
   performedBy User  @relation("TimelineUser", fields: [performedById], references: [id])
 
+  @@index([timestamp(sort: Desc)])
+  @@index([orderId])
+  @@index([performedById])
   @@map("order_timeline")
 }
 
@@ -507,6 +524,7 @@ model OrderRequestItem {
   orderRequest OrderRequest @relation(fields: [orderRequestId], references: [id], onDelete: Cascade)
   product      Product?     @relation(fields: [productId], references: [id])
 
+  @@index([orderRequestId])
   @@map("order_request_items")
 }
 
@@ -529,15 +547,59 @@ model Trip {
   ratePerKm        Float       @default(15)
   calculatedPayout Float       @default(0)
   durationMinutes  Int?
-  notes            String?
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  notes                String?
+  startLocationName    String?
+  startLocationAddress String?
+  totalHireCharges     Float?
+  paidByCompany        Float?
+  paidByCompanyMode    String?
+  paidByPartyName      String?
+  paidByParty          Float?
+  paidByPartyMode      String?
+  isApprovedForSettlement Boolean  @default(false)
+  approvedAt           DateTime?
+  approvedById         String?
+  approvedByName       String?
+  isSettled            Boolean     @default(false)
+  settledAt            DateTime?
+  settledById          String?
+  settledByName        String?
+  settlementNotes      String?
+  settlementId         String?
+  settlement           DriverSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
 
   stops TripStop[]
 
   @@index([driverId])
   @@index([status])
+  @@index([isSettled])
+  @@index([isApprovedForSettlement])
+  @@index([settlementId])
   @@map("trips")
+}
+
+model DriverSettlement {
+  id                 String   @id @default(uuid())
+  settlementNumber   String   @unique
+  driverId           String?
+  driverName         String?
+  totalHireCharges   Float    @default(0)
+  totalPaidByCompany Float    @default(0)
+  totalPaidByParty   Float    @default(0)
+  paymentMode        String?
+  notes              String?
+  settledAt          DateTime @default(now())
+  settledById        String?
+  settledByName      String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  trips Trip[]
+
+  @@index([settledAt])
+  @@map("driver_settlements")
 }
 
 model TripStop {
@@ -660,6 +722,7 @@ model BusyVoucher {
   @@index([customerName])
   @@index([voucherDate])
   @@index([series])
+  @@index([voucherType])
   @@map("busy_vouchers")
 }
 
@@ -757,4 +820,17 @@ model TallyVoucher {
   @@unique([voucherNo, voucherType], map: "uq_tally_vouchers_no_type")
   @@index([reference], map: "idx_tally_vouchers_reference")
   @@map("tally_vouchers")
+}
+
+model OmsSuggestion {
+  id            String   @id @default(uuid()) @db.Uuid
+  content       String
+  status        String   @default("PENDING") // PENDING | IMPLEMENTED
+  createdById   String?  @map("created_by_id")
+  createdByName String?  @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([status], map: "idx_oms_suggestions_status")
+  @@map("oms_suggestions")
 }

@@ -1,6 +1,7 @@
 import { requireRole } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
 import { sendPushNotification } from '~~/server/utils/firebaseAdmin'
+import { getYearMonthCode } from '~~/server/utils/seriesNumber'
 import { isNotificationEnabled } from '~~/server/utils/notificationSettings'
 import { broadcastRealtimeEvent } from '~~/server/utils/realtimeBroadcast'
 
@@ -34,13 +35,22 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  // 2. Generate Trip Number (e.g. TR-2026-0042)
-  const currentYear = new Date().getFullYear()
-  const tripCount = await prisma.trip.count()
-  const tripNumber = `TR-${currentYear}-${String(tripCount + 1).padStart(4, '0')}`
-
-  // 3. Create Trip and Stops in a transaction
+  // 2. Create Trip and Stops in a transaction with sequential TR-YYMM-XXXX number
   const result = await prisma.$transaction(async (tx) => {
+    const prefix = `TR-${getYearMonthCode()}-`
+    const latestTrip = await tx.trip.findFirst({
+      where: { tripNumber: { startsWith: prefix } },
+      orderBy: { tripNumber: 'desc' },
+      select: { tripNumber: true }
+    })
+    let nextSeq = 1
+    if (latestTrip?.tripNumber) {
+      const lastPart = latestTrip.tripNumber.split('-').pop()
+      const parsed = Number(lastPart)
+      if (Number.isFinite(parsed) && parsed >= 1) nextSeq = parsed + 1
+    }
+    const tripNumber = `${prefix}${String(nextSeq).padStart(4, '0')}`
+
     const newTrip = await tx.trip.create({
       data: {
         tripNumber,

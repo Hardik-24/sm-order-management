@@ -202,6 +202,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { Search, X, ChevronDown, Check, MapPin } from 'lucide-vue-next'
+import { rankAndFilter } from '~/utils/search'
 
 export interface ComboboxOption {
   value: string | number
@@ -264,34 +265,19 @@ const displayLabel = computed(() => {
   return selectedOption.value ? selectedOption.value.label : ''
 })
 
-// Filtered options based on user typing
+// Filtered & relevance-ranked options based on user typing
 const filteredOptions = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase()
+  const query = searchQuery.value.trim()
   if (!query) {
     return props.options.slice(0, 80) // Return top 80 options for super fast DOM rendering
   }
 
-  const terms = query.split(/\s+/).filter(Boolean)
-  const matches: ComboboxOption[] = []
-
-  for (const opt of props.options) {
-    const searchableString = [
-      opt.label,
-      opt.sku,
-      opt.subtitle,
-      opt.city,
-      opt.phone,
-      opt.badge
-    ].filter(Boolean).join(' ').toLowerCase()
-
-    const allMatch = terms.every(term => searchableString.includes(term))
-    if (allMatch) {
-      matches.push(opt)
-      if (matches.length >= 80) break // limit 80 for silky 60fps performance
-    }
-  }
-
-  return matches
+  return rankAndFilter(props.options, query, {
+    primary: (opt) => opt.label,
+    secondary: (opt) => [opt.sku, opt.code],
+    meta: (opt) => [opt.subtitle, opt.city, opt.badge],
+    code: (opt) => opt.phone
+  }).slice(0, 80)
 })
 
 // Calculate exact fixed position for Teleported menu

@@ -19,10 +19,9 @@ export default defineEventHandler(async (event) => {
 
   // 2. Check Sync Agent heartbeat from database
   try {
-    const [agentStatusSetting, receivablesSetting] = await Promise.all([
-      prisma.systemSetting.findUnique({ where: { key: 'tally_sync_agent_status' } }),
-      prisma.systemSetting.findUnique({ where: { key: 'tally_receivables_data' } })
-    ])
+    const agentStatusSetting = await prisma.systemSetting.findUnique({
+      where: { key: 'tally_sync_agent_status' }
+    })
 
     if (agentStatusSetting?.value) {
       try {

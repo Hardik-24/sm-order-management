@@ -14,29 +14,47 @@ function esc(val) {
   return `'${String(val).replace(/'/g, "''")}'`;
 }
 
+function resolveCloneDir() {
+  let cloneDir = process.env.BUSY_CLONE_DIR || '';
+  if (!cloneDir) {
+    for (const cfgPath of [path.join(__dirname, '..', 'config.json'), path.join(process.cwd(), 'config.json'), path.join(process.cwd(), 'sync_agent', 'config.json')]) {
+      if (fs.existsSync(cfgPath)) {
+        try {
+          const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+          if (cfg && (cfg.BusyCloneDir || cfg.CloneDir)) {
+            cloneDir = cfg.BusyCloneDir || cfg.CloneDir;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+  }
+  if (!cloneDir) cloneDir = 'D:\\BusyWin Data\\SM\\Clone';
+  return cloneDir;
+}
+
+function runClonePowerShell(scriptName, psBody, timeoutMs = 25000) {
+  const ps32 = 'C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe';
+  const psExe = fs.existsSync(ps32) ? ps32 : 'powershell.exe';
+  const tmpScript = path.join(os.tmpdir(), scriptName);
+  fs.writeFileSync(tmpScript, psBody, 'utf8');
+  try {
+    return execFileSync(psExe, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpScript], {
+      timeout: timeoutMs,
+      encoding: 'utf8',
+      maxBuffer: 20 * 1024 * 1024
+    });
+  } finally {
+    try { fs.unlinkSync(tmpScript); } catch (_) {}
+  }
+}
+
 function fetchSupplierInvoiceMapFromClone() {
   const map = new Map();
   try {
-    let cloneDir = process.env.BUSY_CLONE_DIR || '';
-    if (!cloneDir) {
-      for (const cfgPath of [path.join(__dirname, '..', 'config.json'), path.join(process.cwd(), 'config.json'), path.join(process.cwd(), 'sync_agent', 'config.json')]) {
-        if (fs.existsSync(cfgPath)) {
-          try {
-            const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-            if (cfg && (cfg.BusyCloneDir || cfg.CloneDir)) {
-              cloneDir = cfg.BusyCloneDir || cfg.CloneDir;
-              break;
-            }
-          } catch (_) {}
-        }
-      }
-    }
-    if (!cloneDir) cloneDir = 'D:\\BusyWin Data\\SM\\Clone';
+    const cloneDir = resolveCloneDir();
     if (!fs.existsSync(cloneDir)) return map;
 
-    const ps32 = 'C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe';
-    const psExe = fs.existsSync(ps32) ? ps32 : 'powershell.exe';
-    const tmpScript = path.join(os.tmpdir(), 'sm_fetch_supp_bills.ps1');
     const psBody = `
 $cloneDir = '${cloneDir.replace(/'/g, "''")}'
 $db = Get-ChildItem -Path $cloneDir -Filter 'db1*.bds' | Select-Object -First 1
@@ -69,9 +87,7 @@ $conn.Close()
 Remove-Item $tmp -Force -ErrorAction SilentlyContinue
 $list | ConvertTo-Json -Compress
 `;
-    fs.writeFileSync(tmpScript, psBody, 'utf8');
-    const stdout = execFileSync(psExe, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpScript], { timeout: 25000, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
-    try { fs.unlinkSync(tmpScript); } catch (_) {}
+    const stdout = runClonePowerShell('sm_fetch_supp_bills.ps1', psBody, 25000);
     const trimmed = (stdout || '').trim();
     if (trimmed) {
       const parsed = JSON.parse(trimmed);
@@ -88,9 +104,133 @@ $list | ConvertTo-Json -Compress
   return map;
 }
 
+function fetchSuppliersFromClone() {
+  const suppliers = [];
+  try {
+    const cloneDir = resolveCloneDir();
+    if (!fs.existsSync(cloneDir)) return suppliers;
+
+    const psBody = `
+$cloneDir = '${cloneDir.replace(/'/g, "''")}'
+$db = Get-ChildItem -Path $cloneDir -Filter 'db1*.bds' | Select-Object -First 1
+if (-not $db) { exit 0 }
+$tmp = Join-Path $env:TEMP 'sm_suppliers_snap.bds'
+try {
+  $in = [System.IO.File]::Open($db.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+  $out = [System.IO.File]::Create($tmp)
+  $in.CopyTo($out); $out.Close(); $in.Close()
+} catch {
+  Copy-Item $db.FullName $tmp -Force -ErrorAction Stop
+}
+$conn = New-Object -ComObject ADODB.Connection
+$opened = $false
+foreach ($prov in @('Microsoft.Jet.OLEDB.4.0', 'Microsoft.ACE.OLEDB.12.0', 'Microsoft.ACE.OLEDB.16.0')) {
+  try { $conn.Open("Provider=$prov;Data Source=$tmp;Jet OLEDB:Database Password=ILoveMyINDIA;Mode=Read;"); $opened = $true; break } catch {}
+}
+if (-not $opened) { exit 0 }
+
+$rsGrp = $conn.Execute('SELECT Code, Name, ParentGrp FROM Master1 WHERE MasterType = 1')
+$grpMap = @{}
+$childrenMap = @{}
+$rootCodes = New-Object System.Collections.Generic.List[int]
+while (-not $rsGrp.EOF) {
+  $gCode = [int]$rsGrp.Fields.Item('Code').Value
+  $gName = if ($rsGrp.Fields.Item('Name').Value -ne $null) { "$($rsGrp.Fields.Item('Name').Value)".Trim() } else { '' }
+  $gParent = if ($rsGrp.Fields.Item('ParentGrp').Value -ne $null) { [int]$rsGrp.Fields.Item('ParentGrp').Value } else { 0 }
+  $grpMap[$gCode] = $gName
+  if (-not $childrenMap.ContainsKey($gParent)) {
+    $childrenMap[$gParent] = New-Object System.Collections.Generic.List[int]
+  }
+  $childrenMap[$gParent].Add($gCode)
+  if ($gCode -eq 117 -or $gName -match 'Sundry Creditor') {
+    $rootCodes.Add($gCode)
+  }
+  $rsGrp.MoveNext()
+}
+
+$creditorGroupIds = New-Object System.Collections.Generic.HashSet[int]
+$queue = New-Object System.Collections.Generic.Queue[int]
+foreach ($rc in $rootCodes) {
+  if ($creditorGroupIds.Add($rc)) { $queue.Enqueue($rc) }
+}
+while ($queue.Count -gt 0) {
+  $cur = $queue.Dequeue()
+  if ($childrenMap.ContainsKey($cur)) {
+    foreach ($ch in $childrenMap[$cur]) {
+      if ($creditorGroupIds.Add($ch)) { $queue.Enqueue($ch) }
+    }
+  }
+}
+
+if ($creditorGroupIds.Count -eq 0) {
+  $conn.Close()
+  Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+  exit 0
+}
+
+$inClause = ($creditorGroupIds | ForEach-Object { $_ }) -join ','
+$sqlSupp = "SELECT m.Code, m.Name, m.Alias, m.PrintName, m.ParentGrp, a.Address1, a.Address2, a.Address3, a.Mobile, a.TelNo, a.WhatsAppNo, a.Email, a.GSTNo, a.PINCode, a.Station FROM Master1 m LEFT JOIN MasterAddressInfo a ON m.Code = a.MasterCode WHERE m.MasterType = 2 AND m.ParentGrp IN ($inClause)"
+$rsS = $conn.Execute($sqlSupp)
+$list = New-Object System.Collections.Generic.List[PSCustomObject]
+while (-not $rsS.EOF) {
+  $code = $rsS.Fields.Item('Code').Value
+  $name = if ($rsS.Fields.Item('Name').Value -ne $null) { "$($rsS.Fields.Item('Name').Value)".Trim() } else { '' }
+  if ($name -ne '') {
+    $alias = if ($rsS.Fields.Item('Alias').Value -ne $null) { "$($rsS.Fields.Item('Alias').Value)".Trim() } else { '' }
+    $print = if ($rsS.Fields.Item('PrintName').Value -ne $null) { "$($rsS.Fields.Item('PrintName').Value)".Trim() } else { $name }
+    $pGrp = if ($rsS.Fields.Item('ParentGrp').Value -ne $null) { [int]$rsS.Fields.Item('ParentGrp').Value } else { 0 }
+    $pGrpName = if ($grpMap.ContainsKey($pGrp)) { $grpMap[$pGrp] } else { 'Sundry Creditors' }
+    $a1 = if ($rsS.Fields.Item('Address1').Value -ne $null) { "$($rsS.Fields.Item('Address1').Value)".Trim() } else { '' }
+    $a2 = if ($rsS.Fields.Item('Address2').Value -ne $null) { "$($rsS.Fields.Item('Address2').Value)".Trim() } else { '' }
+    $a3 = if ($rsS.Fields.Item('Address3').Value -ne $null) { "$($rsS.Fields.Item('Address3').Value)".Trim() } else { '' }
+    $addr = (@($a1, $a2, $a3) | Where-Object { $_ -ne '' }) -join ', '
+    $mobile = if ($rsS.Fields.Item('Mobile').Value -ne $null) { "$($rsS.Fields.Item('Mobile').Value)".Trim() } else { '' }
+    $tel = if ($rsS.Fields.Item('TelNo').Value -ne $null) { "$($rsS.Fields.Item('TelNo').Value)".Trim() } else { '' }
+    $wa = if ($rsS.Fields.Item('WhatsAppNo').Value -ne $null) { "$($rsS.Fields.Item('WhatsAppNo').Value)".Trim() } else { '' }
+    $phone = if ($mobile -ne '') { $mobile } elseif ($tel -ne '') { $tel } elseif ($wa -ne '') { $wa } else { '' }
+    $email = if ($rsS.Fields.Item('Email').Value -ne $null) { "$($rsS.Fields.Item('Email').Value)".Trim() } else { '' }
+    $gst = if ($rsS.Fields.Item('GSTNo').Value -ne $null) { "$($rsS.Fields.Item('GSTNo').Value)".Trim() } else { '' }
+    $pin = if ($rsS.Fields.Item('PINCode').Value -ne $null) { "$($rsS.Fields.Item('PINCode').Value)".Trim() } else { '' }
+    $city = if ($rsS.Fields.Item('Station').Value -ne $null) { "$($rsS.Fields.Item('Station').Value)".Trim() } else { '' }
+    $list.Add([PSCustomObject]@{
+      supplierCode = "SUPP-$code"
+      name = $name
+      alias = $alias
+      printName = $print
+      parentGroup = $pGrpName
+      phone = $phone
+      email = $email
+      address = $addr
+      pincode = $pin
+      gstin = $gst
+      city = $city
+    })
+  }
+  $rsS.MoveNext()
+}
+$conn.Close()
+Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+$list | ConvertTo-Json -Compress
+`;
+    const stdout = runClonePowerShell('sm_fetch_suppliers.ps1', psBody, 30000);
+    const trimmed = (stdout || '').trim();
+    if (trimmed) {
+      const parsed = JSON.parse(trimmed);
+      const arr = Array.isArray(parsed) ? parsed : [parsed];
+      for (const row of arr) {
+        if (row && row.name) suppliers.push(row);
+      }
+    }
+  } catch (e) {
+    console.log(`  [BUSY Suppliers Lookup Note] Skipped (${e.message || 'non-fatal'})`);
+  }
+  return suppliers;
+}
+
 async function runSync() {
   console.log("==================================================================");
   console.log("   SYNC BUSY DATABASE (COMP0010) ---> SUPABASE POSTGRESQL");
+  console.log("   [Script v2.1 - Diff-Sync + Low-RAM]");
   console.log("==================================================================");
   const startTime = Date.now();
 
@@ -263,7 +403,18 @@ async function runSync() {
         "isActive" = v.isActive,
         "updatedAt" = NOW()
       FROM (VALUES ${valuesList}) AS v(id, sku, name, categoryId, price, costPrice, stock, hsnCode, isActive)
-      WHERE p.id = v.id;
+      WHERE p.id = v.id
+        AND (
+          p.sku IS DISTINCT FROM v.sku
+          OR p.name IS DISTINCT FROM v.name
+          OR p."categoryId" IS DISTINCT FROM v.categoryId
+          OR p.price IS DISTINCT FROM (CASE WHEN v.price > 0 THEN v.price ELSE p.price END)
+          OR p."costPrice" IS DISTINCT FROM COALESCE(v.costPrice, p."costPrice")
+          OR p.stock IS DISTINCT FROM v.stock
+          OR p."hsnCode" IS DISTINCT FROM COALESCE(v.hsnCode, p."hsnCode")
+          OR p."isBusySynced" IS DISTINCT FROM true
+          OR p."isActive" IS DISTINCT FROM v.isActive
+        );
     `);
     updatedCount += chunk.length;
   }
@@ -290,7 +441,15 @@ async function runSync() {
           "hsnCode" = COALESCE(EXCLUDED."hsnCode", products."hsnCode"),
           "isBusySynced" = true,
           "isActive" = EXCLUDED."isActive",
-          "updatedAt" = NOW();
+          "updatedAt" = NOW()
+        WHERE products.name IS DISTINCT FROM EXCLUDED.name
+           OR products."categoryId" IS DISTINCT FROM EXCLUDED."categoryId"
+           OR products.price IS DISTINCT FROM (CASE WHEN EXCLUDED.price > 0 THEN EXCLUDED.price ELSE products.price END)
+           OR products."costPrice" IS DISTINCT FROM COALESCE(EXCLUDED."costPrice", products."costPrice")
+           OR products.stock IS DISTINCT FROM EXCLUDED.stock
+           OR products."hsnCode" IS DISTINCT FROM COALESCE(EXCLUDED."hsnCode", products."hsnCode")
+           OR products."isBusySynced" IS DISTINCT FROM true
+           OR products."isActive" IS DISTINCT FROM EXCLUDED."isActive";
       `);
       insertedCount += chunk.length;
     }
@@ -441,9 +600,24 @@ async function runSync() {
         city = COALESCE(v.city, c.city),
         "isBusySynced" = true,
         "is_busy_synced" = true,
+        "isActive" = true,
         "updatedAt" = NOW()
       FROM (VALUES ${valuesList}) AS v(id, customerCode, name, company, alias, phone, address, pincode, gstNumber, city)
-      WHERE c.id = v.id;
+      WHERE c.id = v.id
+        AND (
+          c."customerCode" IS DISTINCT FROM v.customerCode
+          OR c.name IS DISTINCT FROM v.name
+          OR c.company IS DISTINCT FROM v.company
+          OR c.alias IS DISTINCT FROM v.alias
+          OR c.phone IS DISTINCT FROM (CASE WHEN v.phone <> '0000000000' AND v.phone <> '' THEN v.phone ELSE c.phone END)
+          OR c.address IS DISTINCT FROM COALESCE(v.address, c.address)
+          OR c.pincode IS DISTINCT FROM COALESCE(v.pincode, c.pincode)
+          OR c."gstNumber" IS DISTINCT FROM COALESCE(v.gstNumber, c."gstNumber")
+          OR c.city IS DISTINCT FROM COALESCE(v.city, c.city)
+          OR c."isBusySynced" IS DISTINCT FROM true
+          OR c."is_busy_synced" IS DISTINCT FROM true
+          OR c."isActive" IS DISTINCT FROM true
+        );
     `);
     custUpdatedCount += chunk.length;
   }
@@ -469,7 +643,16 @@ async function runSync() {
           pincode = COALESCE(EXCLUDED.pincode, customers.pincode),
           "gstNumber" = COALESCE(EXCLUDED."gstNumber", customers."gstNumber"),
           city = COALESCE(EXCLUDED.city, customers.city),
-          "updatedAt" = NOW();
+          "isActive" = true,
+          "updatedAt" = NOW()
+        WHERE customers.name IS DISTINCT FROM EXCLUDED.name
+           OR customers.company IS DISTINCT FROM EXCLUDED.company
+           OR customers.phone IS DISTINCT FROM EXCLUDED.phone
+           OR customers.address IS DISTINCT FROM COALESCE(EXCLUDED.address, customers.address)
+           OR customers.pincode IS DISTINCT FROM COALESCE(EXCLUDED.pincode, customers.pincode)
+           OR customers."gstNumber" IS DISTINCT FROM COALESCE(EXCLUDED."gstNumber", customers."gstNumber")
+           OR customers.city IS DISTINCT FROM COALESCE(EXCLUDED.city, customers.city)
+           OR customers."isActive" IS DISTINCT FROM true;
       `);
       custInsertedCount += chunk.length;
     }
@@ -609,7 +792,15 @@ async function runSync() {
           "voucherDate" = EXCLUDED."voucherDate",
           quantity = EXCLUDED.quantity,
           "updatedAt" = NOW()
-        WHERE EXCLUDED."voucherDate" >= historical_prices."voucherDate";
+        WHERE EXCLUDED."voucherDate" >= historical_prices."voucherDate"
+          AND (
+            historical_prices."unitPrice" IS DISTINCT FROM EXCLUDED."unitPrice"
+            OR historical_prices."basePrice" IS DISTINCT FROM EXCLUDED."basePrice"
+            OR historical_prices."taxRate" IS DISTINCT FROM EXCLUDED."taxRate"
+            OR historical_prices."voucherNo" IS DISTINCT FROM EXCLUDED."voucherNo"
+            OR historical_prices."voucherDate" IS DISTINCT FROM EXCLUDED."voucherDate"
+            OR historical_prices.quantity IS DISTINCT FROM EXCLUDED.quantity
+          );
       `);
       hpSyncedCount += chunk.length;
     }
@@ -672,7 +863,20 @@ async function runSync() {
           "igstAmount" = EXCLUDED."igstAmount",
           "itemCount" = EXCLUDED."itemCount",
           items = EXCLUDED.items,
-          "updatedAt" = NOW();
+          "updatedAt" = NOW()
+        WHERE busy_vouchers."voucherType" IS DISTINCT FROM EXCLUDED."voucherType"
+           OR busy_vouchers.series IS DISTINCT FROM EXCLUDED.series
+           OR busy_vouchers."voucherDate" IS DISTINCT FROM EXCLUDED."voucherDate"
+           OR busy_vouchers."customerCode" IS DISTINCT FROM EXCLUDED."customerCode"
+           OR busy_vouchers."customerName" IS DISTINCT FROM EXCLUDED."customerName"
+           OR busy_vouchers."totalAmount" IS DISTINCT FROM EXCLUDED."totalAmount"
+           OR busy_vouchers."taxableAmount" IS DISTINCT FROM EXCLUDED."taxableAmount"
+           OR busy_vouchers."taxAmount" IS DISTINCT FROM EXCLUDED."taxAmount"
+           OR busy_vouchers."cgstAmount" IS DISTINCT FROM EXCLUDED."cgstAmount"
+           OR busy_vouchers."sgstAmount" IS DISTINCT FROM EXCLUDED."sgstAmount"
+           OR busy_vouchers."igstAmount" IS DISTINCT FROM EXCLUDED."igstAmount"
+           OR busy_vouchers."itemCount" IS DISTINCT FROM EXCLUDED."itemCount"
+           OR busy_vouchers.items IS DISTINCT FROM EXCLUDED.items;
       `);
       vchSyncedCount += chunk.length;
     }
@@ -736,11 +940,47 @@ async function runSync() {
           "igstAmount" = EXCLUDED."igstAmount",
           "itemCount" = EXCLUDED."itemCount",
           items = EXCLUDED.items,
-          "updatedAt" = NOW();
+          "updatedAt" = NOW()
+        WHERE busy_purchases."supplierInvoiceNo" IS DISTINCT FROM COALESCE(EXCLUDED."supplierInvoiceNo", busy_purchases."supplierInvoiceNo")
+           OR busy_purchases."voucherType" IS DISTINCT FROM EXCLUDED."voucherType"
+           OR busy_purchases.series IS DISTINCT FROM EXCLUDED.series
+           OR busy_purchases."voucherDate" IS DISTINCT FROM EXCLUDED."voucherDate"
+           OR busy_purchases."supplierCode" IS DISTINCT FROM EXCLUDED."supplierCode"
+           OR busy_purchases."supplierName" IS DISTINCT FROM EXCLUDED."supplierName"
+           OR busy_purchases."totalAmount" IS DISTINCT FROM EXCLUDED."totalAmount"
+           OR busy_purchases."taxableAmount" IS DISTINCT FROM EXCLUDED."taxableAmount"
+           OR busy_purchases."taxAmount" IS DISTINCT FROM EXCLUDED."taxAmount"
+           OR busy_purchases."cgstAmount" IS DISTINCT FROM EXCLUDED."cgstAmount"
+           OR busy_purchases."sgstAmount" IS DISTINCT FROM EXCLUDED."sgstAmount"
+           OR busy_purchases."igstAmount" IS DISTINCT FROM EXCLUDED."igstAmount"
+           OR busy_purchases."itemCount" IS DISTINCT FROM EXCLUDED."itemCount"
+           OR busy_purchases.items IS DISTINCT FROM EXCLUDED.items;
       `);
       purchSyncedCount += chunk.length;
     }
     console.log(`  -> Synced ${purchSyncedCount} purchase invoices to database.`);
+  }
+
+  // -----------------------------------------------------------------------------
+  // STEP 7: BUSY Suppliers (Sundry Creditors) Master Sync (Non-fatal)
+  // -----------------------------------------------------------------------------
+  try {
+    const busySuppliers = fetchSuppliersFromClone();
+    if (busySuppliers.length > 0) {
+      const payload = JSON.stringify({
+        syncedAt: new Date().toISOString(),
+        count: busySuppliers.length,
+        suppliers: busySuppliers
+      });
+      await prisma.systemSetting.upsert({
+        where: { key: 'busy_suppliers_data' },
+        update: { value: payload },
+        create: { key: 'busy_suppliers_data', value: payload }
+      });
+      console.log(`  -> Synced ${busySuppliers.length} BUSY suppliers (Sundry Creditors) to system_settings.`);
+    }
+  } catch (e) {
+    console.log(`  [BUSY Suppliers Sync Note] Skipped (${e.message || 'non-fatal'})`);
   }
 
   // -----------------------------------------------------------------------------
@@ -822,7 +1062,7 @@ async function runSync() {
 
   const durationSec = ((Date.now() - startTime) / 1000).toFixed(2);
   console.log("\n==================================================================");
-  console.log(`   SYNC FINISHED IN ${durationSec} SECONDS!`);
+  console.log(`   SYNC FINISHED IN ${durationSec} SECONDS! [Script v2.1]`);
   console.log("==================================================================");
   console.log(`- Total Categories in Supabase: ${totalCategories}`);
   console.log(`- Total Products in Supabase:   ${totalProducts} (${productsWithStock} with non-zero stock)`);

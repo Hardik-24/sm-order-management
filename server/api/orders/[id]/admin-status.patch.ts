@@ -32,6 +32,7 @@ export default defineEventHandler(async (event) => {
     deliveryStatus,
     deliveryHoldReason,
     driverName,
+    ackReceived,
     overallStatus: explicitOverallStatus,
     autoCalculateOverall = true,
     notes
@@ -177,15 +178,27 @@ export default defineEventHandler(async (event) => {
       deliveryUpdate.eta = null
       deliveryUpdate.deliveredAt = null
       deliveryUpdate.holdReason = null
+      deliveryUpdate.ackReceived = false
+      deliveryUpdate.ackReceivedAt = null
+      deliveryUpdate.ackReceivedById = null
+      deliveryUpdate.ackReceivedBy = null
     } else if (deliveryStatus === 'ASSIGNED') {
       if (driverName !== undefined) deliveryUpdate.driverName = driverName || null
       deliveryUpdate.deliveredAt = null
       deliveryUpdate.holdReason = null
+      deliveryUpdate.ackReceived = false
+      deliveryUpdate.ackReceivedAt = null
+      deliveryUpdate.ackReceivedById = null
+      deliveryUpdate.ackReceivedBy = null
     } else if (deliveryStatus === 'DISPATCHED') {
       deliveryUpdate.dispatchDate = order.deliveryStatus?.dispatchDate || new Date()
       if (driverName !== undefined) deliveryUpdate.driverName = driverName || null
       deliveryUpdate.deliveredAt = null
       deliveryUpdate.holdReason = null
+      deliveryUpdate.ackReceived = false
+      deliveryUpdate.ackReceivedAt = null
+      deliveryUpdate.ackReceivedById = null
+      deliveryUpdate.ackReceivedBy = null
     } else if (deliveryStatus === 'DELIVERED') {
       deliveryUpdate.deliveredAt = order.deliveryStatus?.deliveredAt || new Date()
       if (driverName !== undefined) deliveryUpdate.driverName = driverName || null
@@ -197,6 +210,17 @@ export default defineEventHandler(async (event) => {
     }
   } else if (driverName && driverName !== order.deliveryStatus?.driverName) {
     deliveryUpdate.driverName = driverName
+  }
+
+  if (targetDelivery === 'DELIVERED' && ackReceived !== undefined) {
+    const nextAck = Boolean(ackReceived)
+    if (nextAck !== Boolean(order.deliveryStatus?.ackReceived)) {
+      changes.push(`Ack: ${nextAck ? 'Received' : 'Pending'}`)
+      deliveryUpdate.ackReceived = nextAck
+      deliveryUpdate.ackReceivedAt = nextAck ? new Date() : null
+      deliveryUpdate.ackReceivedById = nextAck ? user.id : null
+      deliveryUpdate.ackReceivedBy = nextAck ? (user.name || user.email || 'Admin') : null
+    }
   }
 
   // 5. Overall Status

@@ -21,6 +21,7 @@ export interface UserActionPermissions {
   canManageBatches?: boolean
   canDownloadPartyLedger?: boolean
   canPostBusyToTally?: boolean
+  canViewAdminCustomers?: boolean
 }
 
 export interface SessionUser {
@@ -175,6 +176,7 @@ export interface DashboardStats {
   packing: number
   awaitingBilling: number
   readyForDelivery: number
+  pendingAcknowledgement?: number
   delivered: number
   orderFlow?: {
     sales: number

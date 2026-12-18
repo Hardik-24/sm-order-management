@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div v-if="isOpen" class="fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:inset-0 z-[550] flex items-center justify-center p-2 sm:p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] bg-black/60 backdrop-blur-xs overflow-y-auto">
+    <div v-if="isOpen" class="fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:inset-0 z-[550] flex items-center justify-center p-2 sm:p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] bg-black/60 md:backdrop-blur-xs overflow-y-auto">
       <div class="bg-white rounded-2xl shadow-2xl border border-gray-100 w-full max-w-4xl overflow-hidden flex flex-col max-h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom,0px)-2rem)] md:max-h-[92vh] animate-in fade-in zoom-in-95 duration-200">
         <!-- Header -->
         <div class="px-4 sm:px-8 py-4 sm:py-6 bg-[#1a1a1a] text-white flex items-center justify-between border-b border-white/10 shrink-0">
@@ -11,8 +11,11 @@
             <div class="space-y-0.5 sm:space-y-1 min-w-0">
               <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
                 <h3 class="font-bold text-base sm:text-xl text-[#e8e0d4] tracking-tight">
-                  Create Delivery Trip Manifest
+                  {{ isEditMode ? 'Edit Delivery Trip Manifest' : 'Create Delivery Trip Manifest' }}
                 </h3>
+                <span v-if="isEditMode && editTrip?.tripNumber" class="text-[10px] sm:text-xs font-bold font-mono px-2 py-0.5 rounded-full bg-white/10 text-white border border-white/20">
+                  {{ editTrip.tripNumber }}
+                </span>
                 <span class="text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-[#1b3b5f] text-emerald-100 border border-emerald-400/30">
                   {{ stops.length }} Stop{{ stops.length === 1 ? '' : 's' }}
                 </span>
@@ -332,12 +335,14 @@
             <button
               type="button"
               @click="submitTrip"
-              :disabled="isSubmitting || stops.length === 0 || !form.driverId || hasPinErrors"
+              :disabled="isSubmitting || stops.length === 0 || !form.driverId || hasPinErrors || (isEditMode && !isDirty)"
               class="flex-1 sm:flex-initial text-center justify-center px-5 py-2.5 bg-[#1b3b5f] hover:bg-[#132c49] text-white font-bold rounded-lg text-xs shadow-sm transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <Loader2 v-if="isSubmitting" class="w-3.5 h-3.5 animate-spin" />
               <Truck v-else class="w-3.5 h-3.5" />
-              <span>{{ isSubmitting ? 'Creating Trip...' : 'Create Trip' }}</span>
+              <span>
+                {{ isEditMode ? (isSubmitting ? 'Saving Changes...' : 'Save Changes') : (isSubmitting ? 'Creating Trip...' : 'Create Trip') }}
+              </span>
             </button>
           </div>
         </div>
@@ -374,9 +379,13 @@ import CustomSelect from '~/components/ui/CustomSelect.vue'
 const props = defineProps<{
   isOpen: boolean
   preselectedOrderIds?: string[]
+  editTrip?: any | null
 }>()
 
-const emit = defineEmits(['close', 'created'])
+const emit = defineEmits(['close', 'created', 'updated'])
+
+const isEditMode = computed(() => Boolean(props.editTrip?.id))
+const initialSnapshot = ref('')
 
 // Form State
 const form = ref({
@@ -473,8 +482,8 @@ const loadInitialData = async () => {
     const drivers = allUsers.filter(u => u.role === 'DELIVERY' && u.isActive)
     availableDrivers.value = drivers.length > 0 ? drivers : allUsers.filter(u => u.isActive)
 
-    // Pre-select first delivery driver if available
-    if (availableDrivers.value.length > 0 && !form.value.driverId) {
+    // Pre-select first delivery driver if available (create mode only)
+    if (!isEditMode.value && availableDrivers.value.length > 0 && !form.value.driverId) {
       const firstDriver = availableDrivers.value[0]
       form.value.driverId = firstDriver.id
       form.value.driverName = firstDriver.name
@@ -496,8 +505,8 @@ const loadInitialData = async () => {
       (o.deliveryStatus?.status === 'WAITING' || o.deliveryStatus?.status === 'ASSIGNED')
     )
 
-    // If preselected order IDs passed, add them
-    if (props.preselectedOrderIds && props.preselectedOrderIds.length > 0) {
+    // If preselected order IDs passed (create mode only), add them
+    if (!isEditMode.value && props.preselectedOrderIds && props.preselectedOrderIds.length > 0) {
       for (const oid of props.preselectedOrderIds) {
         let found = unassignedOrders.value.find(o => o.id === oid)
         if (!found) {
@@ -514,10 +523,70 @@ const loadInitialData = async () => {
   }
 }
 
+const buildSnapshot = () =>
+  JSON.stringify({
+    driverId: form.value.driverId,
+    driverName: form.value.driverName,
+    driverPhone: form.value.driverPhone,
+    vehicleNumber: form.value.vehicleNumber,
+    notes: form.value.notes,
+    stops: stops.value.map((s) => ({
+      orderId: s.orderId,
+      selectedAddressId: s.selectedAddressId,
+      addressLine: s.addressLine,
+      city: s.city,
+      landmark: s.landmark,
+      latitude: s.latitude,
+      longitude: s.longitude
+    }))
+  })
+
+const isDirty = computed(() => !isEditMode.value || buildSnapshot() !== initialSnapshot.value)
+
 watch(() => props.isOpen, (open) => {
   if (open) {
-    stops.value = []
     pickerSearch.value = ''
+    showOrderPicker.value = false
+    if (props.editTrip?.id) {
+      const t = props.editTrip
+      form.value = {
+        driverId: t.driverId || '',
+        driverName: t.driverName || '',
+        driverPhone: t.driverPhone || '',
+        vehicleNumber: t.vehicleNumber || '',
+        notes: t.notes || ''
+      }
+      const orderedStops = Array.isArray(t.stops)
+        ? [...t.stops].sort((a: any, b: any) => (a.stopSequence || 0) - (b.stopSequence || 0))
+        : []
+      stops.value = orderedStops.map((s: any) => ({
+        orderId: s.orderId,
+        orderNumber: s.order?.orderNumber || 'ORDER',
+        customerId: s.order?.customer?.id || '',
+        customerName: s.customerName || s.order?.customer?.name || 'Customer',
+        customerCompany: s.order?.customer?.company || '',
+        customerPhone: s.customerPhone || s.order?.customer?.phone || '',
+        customerAddresses: [],
+        selectedAddressId: s.customerAddressId || 'CUSTOM',
+        addressLabel: s.customerAddressId ? 'Saved Address' : 'Custom Address',
+        addressLine: s.addressLine || '',
+        city: s.city || '',
+        landmark: s.landmark || '',
+        latitude: s.latitude ?? null,
+        longitude: s.longitude ?? null
+      }))
+      initialSnapshot.value = buildSnapshot()
+    } else {
+      form.value = {
+        driverId: '',
+        driverName: '',
+        driverPhone: '',
+        vehicleNumber: '',
+        notes: ''
+      }
+      stops.value = []
+      initialSnapshot.value = ''
+    }
     loadInitialData()
   }
 })
@@ -696,16 +765,23 @@ const submitTrip = async () => {
       }))
     }
 
-    const res = await $fetch('/api/trips', {
-      method: 'POST',
-      body: payload
-    })
-
-    emit('created', res)
+    if (isEditMode.value && props.editTrip?.id) {
+      const res = await $fetch(`/api/trips/${props.editTrip.id}`, {
+        method: 'PATCH',
+        body: payload
+      })
+      emit('updated', res)
+    } else {
+      const res = await $fetch('/api/trips', {
+        method: 'POST',
+        body: payload
+      })
+      emit('created', res)
+    }
     emit('close')
   } catch (e: any) {
-    console.error('Failed to create trip', e)
-    alert(e.data?.message || 'Failed to create trip manifest')
+    console.error('Failed to save trip', e)
+    alert(e.data?.message || (isEditMode.value ? 'Failed to update trip manifest' : 'Failed to create trip manifest'))
   } finally {
     isSubmitting.value = false
   }

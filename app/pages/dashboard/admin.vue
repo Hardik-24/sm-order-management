@@ -1362,6 +1362,41 @@
                     </p>
                   </div>
                 </div>
+
+                <!-- 13. View Admin-Managed Customers -->
+                <div
+                  @click="toggleActionPermission('canViewAdminCustomers')"
+                  class="p-3 rounded-lg border text-left transition-all flex items-start gap-2.5 select-none"
+                  :class="[
+                    form.role === 'ADMIN' ? 'cursor-not-allowed bg-purple-50/30 border-purple-200' : 'cursor-pointer',
+                    form.actionPermissions.canViewAdminCustomers 
+                      ? 'border-indigo-600 bg-indigo-50/20 text-[#1a1a1a] shadow-2xs' 
+                      : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:bg-gray-50/60'
+                  ]"
+                >
+                  <div class="mt-0.5 shrink-0">
+                    <div 
+                      class="w-4 h-4 rounded border flex items-center justify-center transition-colors"
+                      :class="form.actionPermissions.canViewAdminCustomers ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-gray-300 bg-white'"
+                    >
+                      <Check v-if="form.actionPermissions.canViewAdminCustomers" class="w-3 h-3 stroke-[3]" />
+                    </div>
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="text-xs font-semibold text-gray-900">View Admin-Managed Customers</span>
+                      <span 
+                        class="text-[10px] font-semibold px-1.5 py-0.2 rounded"
+                        :class="form.actionPermissions.canViewAdminCustomers ? 'bg-indigo-100 text-indigo-800' : 'bg-gray-100 text-gray-500'"
+                      >
+                        {{ form.actionPermissions.canViewAdminCustomers ? 'Granted' : 'Hidden' }}
+                      </span>
+                    </div>
+                    <p class="text-[11px] text-gray-500 mt-0.5 leading-snug">
+                      Allow viewing customers whose Account Manager is an Admin, along with their orders, quotations, vouchers, and reports. Hidden by default for all non-admins.
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1871,6 +1906,7 @@ const onRoleChanged = (newRole: any) => {
       canManageBatches: true,
       canDownloadPartyLedger: true,
       canPostBusyToTally: true,
+      canViewAdminCustomers: true,
     }
   } else {
     form.value.allowedPages = form.value.allowedPages.filter(k => k !== 'ADMIN')
@@ -1890,6 +1926,7 @@ const onRoleChanged = (newRole: any) => {
       canManageBatches: false,
       canDownloadPartyLedger: false,
       canPostBusyToTally: false,
+      canViewAdminCustomers: false,
     }
     form.value.actionPermissions = { ...defaultActions }
   }
@@ -2049,6 +2086,7 @@ const openModal = (u: any = null) => {
       canManageBatches: false,
       canDownloadPartyLedger: false,
       canPostBusyToTally: false,
+      canViewAdminCustomers: false,
     }
     form.value = {
       name: '',
@@ -2101,6 +2139,7 @@ const saveUser = async () => {
         canManageBatches: true,
         canDownloadPartyLedger: true,
         canPostBusyToTally: true,
+      canViewAdminCustomers: true,
       }
     : { ...form.value.actionPermissions }
 

@@ -723,8 +723,8 @@
                     <thead class="bg-gray-50 text-[10px] sm:text-[11px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200">
                       <tr>
                         <th class="px-3 sm:px-3.5 py-2.5 font-bold min-w-[130px] sm:min-w-[160px]">Product</th>
-                        <th class="px-2 sm:px-3 py-2.5 font-bold text-right whitespace-nowrap">Rate</th>
                         <th class="px-2 sm:px-3 py-2.5 font-bold text-right whitespace-nowrap">Qty</th>
+                        <th class="px-2 sm:px-3 py-2.5 font-bold text-right whitespace-nowrap">Rate</th>
                         <th class="px-2.5 sm:px-3.5 py-2.5 font-bold text-right whitespace-nowrap">Total</th>
                         <th v-if="activeTab === 'sales'" class="px-2 sm:px-3 py-2.5 font-bold text-right whitespace-nowrap">Cost</th>
                         <th v-if="activeTab === 'sales'" class="px-2.5 sm:px-3.5 py-2.5 font-bold text-right whitespace-nowrap" title="In-hand profit (Taxable Sale minus Purchase Cost, excluding GST)">Profit</th>
@@ -754,14 +754,14 @@
                           </div>
                         </td>
 
-                        <!-- Rate -->
-                        <td class="px-2 sm:px-3 py-2.5 text-right font-medium text-gray-600 tabular-nums whitespace-nowrap text-xs">
-                          {{ formatPriceExact(item.rate) }}
-                        </td>
-
                         <!-- Qty -->
                         <td class="px-2 sm:px-3 py-2.5 font-bold tabular-nums whitespace-nowrap text-right text-gray-900 text-xs">
                           {{ item.qty }}
+                        </td>
+
+                        <!-- Rate -->
+                        <td class="px-2 sm:px-3 py-2.5 text-right font-medium text-gray-600 tabular-nums whitespace-nowrap text-xs">
+                          {{ formatPriceExact(item.rate) }}
                         </td>
 
                         <!-- Total -->

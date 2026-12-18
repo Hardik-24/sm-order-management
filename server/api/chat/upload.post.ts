@@ -1,7 +1,7 @@
 import { defineEventHandler, createError, readMultipartFormData } from 'h3'
 import { requireAuth } from '~~/server/utils/auth'
 import { createClient } from '@supabase/supabase-js'
-import { enforceRateLimit } from '~~/server/utils/rateLimit'
+import { enforceRateLimitAsync } from '~~/server/utils/rateLimit'
 
 const FORBIDDEN_EXTENSIONS = new Set([
   'exe', 'bat', 'cmd', 'sh', 'php', 'phtml', 'vbs', 'scr', 'jar', 'html', 'htm', 'js', 'py', 'dll', 'com', 'msi', 'reg', 'ps1', 'apk'
@@ -10,7 +10,7 @@ const FORBIDDEN_EXTENSIONS = new Set([
 export default defineEventHandler(async (event) => {
   requireAuth(event)
 
-  enforceRateLimit(event, {
+  await enforceRateLimitAsync(event, {
     max: 30,
     windowSeconds: 600,
     namespace: 'chat_upload',

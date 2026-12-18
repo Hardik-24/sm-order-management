@@ -406,6 +406,7 @@ const pageTitle = computed(() => {
   if (path.length <= 1) return 'Home'
   
   if (path[1] === 'orders' && path[2] === 'create') return 'Create Order'
+  if (path[1] === 'customers') return 'Parties'
   
   return path[1].replace(/-/g, ' ')
 })

@@ -42,6 +42,10 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  button, a, [role="button"], input, select, textarea {
+    touch-action: manipulation;
+  }
+
   /* Custom scrollbar */
   ::-webkit-scrollbar {
     width: 6px;

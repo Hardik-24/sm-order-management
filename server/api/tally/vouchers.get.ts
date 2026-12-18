@@ -561,11 +561,8 @@ export default defineEventHandler(async (event) => {
       const vchNo = (p.voucherNo || '').trim()
       const normNo = vchNo.toUpperCase()
       const supplier = (p.supplierName || '').trim()
-      const vDateStr = p.voucherDate ? new Date(p.voucherDate).toISOString() : new Date().toISOString()
-      const d = new Date(vDateStr)
-      const yyyy = d.getFullYear()
-      const mm = String(d.getMonth() + 1).padStart(2, '0')
-      const dd = String(d.getDate()).padStart(2, '0')
+      const isoDatePart = p.voucherDate ? new Date(p.voucherDate).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)
+      const [yyyy, mm, dd] = isoDatePart.split('-')
       const tallyDate = `${yyyy}${mm}${dd}`
       const displayDate = `${dd}-${mm}-${yyyy}`
 
@@ -583,13 +580,33 @@ export default defineEventHandler(async (event) => {
       const isManuallyUnmarked = Boolean(postedInfo?.unmarked)
 
       // Two-Tier Synchronized Check: Live Tally Register vs Just Posted from OMS
-      let isVerifiedInTally = tallyPurchSet.has(normNo)
+      // Require BOTH voucher/ref (or date+amount) AND party match (or amount match if Tally party is blank)
+      // so a colliding voucher number from another supplier never falsely marks a purchase as Verified.
+      const normSupInv = ((p as any).supplierInvoiceNo || '').trim().toUpperCase()
+      const partyMatchesTally = (tvParty: string) => {
+        if (!tvParty) return false
+        return (
+          isSmartPartyMatch(tvParty, supplier) ||
+          (mappedTallyParty ? isSmartPartyMatch(tvParty, mappedTallyParty) : false) ||
+          (suggestedTallyParty ? isSmartPartyMatch(tvParty, suggestedTallyParty) : false)
+        )
+      }
+
+      let isVerifiedInTally = false
       let matchedTallyRef = ''
-      if (!isVerifiedInTally && allTallyPurchVouchers.length > 0) {
-        const found = allTallyPurchVouchers.find(pv => 
+      if (allTallyPurchVouchers.length > 0) {
+        const byNoAndParty = allTallyPurchVouchers.find((pv) => {
+          const noMatch =
+            (pv.voucherNo && (pv.voucherNo === normNo || (normSupInv && pv.voucherNo === normSupInv))) ||
+            (pv.ref && (pv.ref === normNo || (normSupInv && pv.ref === normSupInv)))
+          if (!noMatch) return false
+          if (pv.party) return partyMatchesTally(pv.party)
+          return Math.abs(pv.amount - totalAmt) < 1.0
+        })
+        const found = byNoAndParty || allTallyPurchVouchers.find((pv) =>
           pv.date === tallyDate &&
           Math.abs(pv.amount - totalAmt) < 1.0 &&
-          (isSmartPartyMatch(pv.party, supplier) || (mappedTallyParty && isSmartPartyMatch(pv.party, mappedTallyParty)) || (suggestedTallyParty && isSmartPartyMatch(pv.party, suggestedTallyParty)))
+          partyMatchesTally(pv.party)
         )
         if (found) {
           isVerifiedInTally = true
@@ -630,37 +647,116 @@ export default defineEventHandler(async (event) => {
         type: 'CREDITOR'
       })
 
-      // 2. Purchase Account Debit
-      const isInterstate = igstAmt > 0
-      const purchaseLedger = isInterstate ? 'Purchase IGST@18%' : 'Purchase GST@18%'
-      defaultEntries.push({
-        ledgerName: purchaseLedger,
-        amount: -Math.abs(taxableAmt),
-        isDeemedPositive: true,
-        type: 'PURCHASE'
-      })
+      // 2. Group items by tax rate (handling mixed-rate bills like 5% + 18%) or infer from totals
+      const inferRateFromTotals = () => {
+        if (taxableAmt <= 0) return 18
+        const rawPct = ((igstAmt > 0 ? igstAmt : (cgstAmt + sgstAmt)) / taxableAmt) * 100
+        for (const std of [5, 12, 18, 28, 0]) {
+          if (Math.abs(rawPct - std) < 1.5) return std
+        }
+        return 18
+      }
 
-      // 3. Input Taxes Debit
-      if (isInterstate) {
+      const purchRateGroups = new Map<number, { taxable: number; cgst: number; sgst: number; igst: number }>()
+      if (Array.isArray(items) && items.length > 0) {
+        const fallbackRate = inferRateFromTotals()
+        for (const item of items) {
+          const rawItemRate = Number(item.taxRate)
+          const rate = Number.isFinite(rawItemRate) && rawItemRate > 0 ? rawItemRate : fallbackRate
+          const existing = purchRateGroups.get(rate) || { taxable: 0, cgst: 0, sgst: 0, igst: 0 }
+
+          const itemTaxable = Number(item.taxableAmount) || Number(item.amount) || 0
+          let itemCgst = Number(item.cgstAmount) || 0
+          let itemSgst = Number(item.sgstAmount) || 0
+          let itemIgst = Number(item.igstAmount) || 0
+
+          if (itemCgst + itemSgst + itemIgst === 0 && itemTaxable > 0 && rate > 0) {
+            const taxVal = Math.round(itemTaxable * (rate / 100) * 100) / 100
+            if (igstAmt > 0) {
+              itemIgst = taxVal
+            } else {
+              itemCgst = Math.round((taxVal / 2) * 100) / 100
+              itemSgst = Math.round((taxVal - itemCgst) * 100) / 100
+            }
+          }
+
+          existing.taxable += itemTaxable
+          existing.cgst += itemCgst
+          existing.sgst += itemSgst
+          existing.igst += itemIgst
+          purchRateGroups.set(rate, existing)
+        }
+      }
+
+      if (purchRateGroups.size <= 1) {
+        const singleRate = purchRateGroups.size === 1 ? Array.from(purchRateGroups.keys())[0] : inferRateFromTotals()
+        const isInterstate = igstAmt > 0
+        const purchaseLedger = isInterstate ? `InterstatePurchaseGST@${singleRate}%` : `PurchaseGST@${singleRate}%`
         defaultEntries.push({
-          ledgerName: 'Input IGST @18%',
-          amount: -Math.abs(igstAmt),
+          ledgerName: purchaseLedger,
+          amount: -Math.abs(taxableAmt),
           isDeemedPositive: true,
-          type: 'TAX'
+          type: 'PURCHASE'
         })
+
+        if (isInterstate) {
+          defaultEntries.push({
+            ledgerName: `Input IGST @${singleRate}%`,
+            amount: -Math.abs(igstAmt),
+            isDeemedPositive: true,
+            type: 'TAX'
+          })
+        } else {
+          const halfRate = singleRate / 2
+          defaultEntries.push({
+            ledgerName: `Input CGST@${halfRate}%`,
+            amount: -Math.abs(cgstAmt),
+            isDeemedPositive: true,
+            type: 'TAX'
+          })
+          defaultEntries.push({
+            ledgerName: `Input SGST@${halfRate}%`,
+            amount: -Math.abs(sgstAmt),
+            isDeemedPositive: true,
+            type: 'TAX'
+          })
+        }
       } else {
-        defaultEntries.push({
-          ledgerName: 'Input CGST@9%',
-          amount: -Math.abs(cgstAmt),
-          isDeemedPositive: true,
-          type: 'TAX'
-        })
-        defaultEntries.push({
-          ledgerName: 'Input SGST@9%',
-          amount: -Math.abs(sgstAmt),
-          isDeemedPositive: true,
-          type: 'TAX'
-        })
+        for (const [rate, g] of purchRateGroups.entries()) {
+          const isInterstate = igstAmt > 0 || g.igst > 0
+          const purchaseLedger = isInterstate ? `InterstatePurchaseGST@${rate}%` : `PurchaseGST@${rate}%`
+          defaultEntries.push({
+            ledgerName: purchaseLedger,
+            amount: -Math.abs(Math.round(g.taxable * 100) / 100),
+            isDeemedPositive: true,
+            type: 'PURCHASE'
+          })
+
+          if (isInterstate) {
+            defaultEntries.push({
+              ledgerName: `Input IGST @${rate}%`,
+              amount: -Math.abs(Math.round((g.igst || (g.taxable * rate / 100)) * 100) / 100),
+              isDeemedPositive: true,
+              type: 'TAX'
+            })
+          } else {
+            const halfRate = rate / 2
+            const cgstVal = g.cgst || Math.round((g.taxable * halfRate / 100) * 100) / 100
+            const sgstVal = g.sgst || Math.round((g.taxable * halfRate / 100) * 100) / 100
+            defaultEntries.push({
+              ledgerName: `Input CGST@${halfRate}%`,
+              amount: -Math.abs(Math.round(cgstVal * 100) / 100),
+              isDeemedPositive: true,
+              type: 'TAX'
+            })
+            defaultEntries.push({
+              ledgerName: `Input SGST@${halfRate}%`,
+              amount: -Math.abs(Math.round(sgstVal * 100) / 100),
+              isDeemedPositive: true,
+              type: 'TAX'
+            })
+          }
+        }
       }
 
       // Round Off
@@ -702,7 +798,7 @@ export default defineEventHandler(async (event) => {
         mappedTallyParty,
         suggestedTallyParty,
         defaultTallyEntries: defaultEntries,
-        narration: `Purchase from ${supplier} against BUSY Inv #${vchNo}`
+        narration: 'Purchase of goods.'
       })
 
       if (result.length >= limit) break
