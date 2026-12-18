@@ -765,11 +765,6 @@ async function runSync() {
 
     console.log(`  -> Matched ${pricesToUpsert.length} / ${data.historicalPrices.length} historical price pairs.`);
 
-    // Purge any legacy non-sales historical prices (purchase rates from VchType 2)
-    await prisma.$executeRawUnsafe(`
-      DELETE FROM historical_prices WHERE source = 'BUSY' AND "voucherNo" NOT LIKE 'SMG%';
-    `);
-
     const hpChunkSize = 100;
     let hpSyncedCount = 0;
     for (let i = 0; i < pricesToUpsert.length; i += hpChunkSize) {
@@ -812,11 +807,6 @@ async function runSync() {
   // -----------------------------------------------------------------------------
   if (data.vouchers && data.vouchers.length > 0) {
     console.log("\n[5/5] Syncing Full Sales Vouchers (Voucher Explorer)...");
-
-    // Purge any legacy non-sales vouchers (legacy voucherType 2 / series RETAIL)
-    await prisma.$executeRawUnsafe(`
-      DELETE FROM busy_vouchers WHERE "voucherType" != 9 OR series = 'RETAIL';
-    `);
 
     const vchChunkSize = 100;
     let vchSyncedCount = 0;
