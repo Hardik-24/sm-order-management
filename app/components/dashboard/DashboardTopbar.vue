@@ -167,10 +167,12 @@ const { user } = useAuth()
 const isSidebarCollapsed = useState('sidebarCollapsed', () => false)
 const isMobileMenuOpen = useState('mobileMenuOpen', () => false)
 
-// Notifications State
+// Notifications State (shared across route changes with a 60s cache per user)
 const showNotifications = ref(false)
 const isLoadingNotifications = ref(false)
-const notifications = ref<any[]>([])
+const notifications = useState<any[]>('sm_topbar_notifications', () => [])
+const notificationsLastFetchedAt = useState<number>('sm_topbar_notifications_ts', () => 0)
+const notificationsCachedUserId = useState<string | null>('sm_topbar_notifications_uid', () => null)
 const unreadCount = ref(0)
 const lastSeenTimestamp = ref<number>(0)
 const notificationContainer = ref(null)
@@ -198,7 +200,20 @@ const calculateUnreadCount = () => {
   unreadCount.value = unread.length
 }
 
-const fetchNotifications = async (silent = false) => {
+const fetchNotifications = async (silent = false, force = false) => {
+  const currentUid = user.value?.id || null
+  if (
+    !force &&
+    notificationsCachedUserId.value === currentUid &&
+    notificationsLastFetchedAt.value > 0 &&
+    Date.now() - notificationsLastFetchedAt.value < 60_000
+  ) {
+    if (!showNotifications.value) {
+      calculateUnreadCount()
+    }
+    return
+  }
+
   try {
     if (!silent) isLoadingNotifications.value = true
     const res = await $fetch<any>('/api/notifications', {
@@ -206,6 +221,8 @@ const fetchNotifications = async (silent = false) => {
     })
     if (res && res.notifications) {
       notifications.value = res.notifications
+      notificationsLastFetchedAt.value = Date.now()
+      notificationsCachedUserId.value = currentUid
       if (!showNotifications.value) {
         calculateUnreadCount()
       }
@@ -221,6 +238,9 @@ const toggleNotifications = () => {
   showNotifications.value = !showNotifications.value
   if (showNotifications.value) {
     unreadCount.value = 0
+    if (Date.now() - notificationsLastFetchedAt.value > 10_000) {
+      fetchNotifications(true, true)
+    }
     if (notifications.value.length > 0) {
       lastSeenTimestamp.value = new Date(notifications.value[0].timestamp).getTime()
     } else {
@@ -268,15 +288,18 @@ const handleNotificationClick = (notif: any) => {
 // Subscribe to Realtime Sync via Supabase WebSocket + Local BroadcastChannel
 const { onOrderSync } = useRealtimeSync()
 const unsubscribeSync = onOrderSync((event) => {
-  // Instantly refresh notifications list whenever any order timeline or status updates across all connected devices
-  fetchNotifications(true)
-
-  // Instantly refresh BUSY timestamp when a sync finishes across any device or background script
-  if (
+  const isSyncOrSettingEvent =
     event?.type === 'SYNC_CHANGE' ||
     event?.type === 'DB_SYSTEM_SETTING_CHANGE' ||
     event?.table === 'system_settings'
-  ) {
+
+  // Only refresh order timeline notifications on actual order/trip updates (not sync/settings heartbeats)
+  if (!isSyncOrSettingEvent) {
+    fetchNotifications(true, true)
+  }
+
+  // Instantly refresh BUSY timestamp when a sync finishes across any device or background script
+  if (isSyncOrSettingEvent) {
     fetchSyncStatus()
   }
 })
