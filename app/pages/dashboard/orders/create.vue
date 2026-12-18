@@ -110,8 +110,16 @@ const form = ref({
 
 const canCreateOnBehalf = computed(() => ['ADMIN', 'SUPERVISOR'].includes(user.value?.role || ''))
 
-const { data: customers, pending: pendingCustomers } = useFetch('/api/customers', { lazy: true })
-const { data: products, pending: pendingProducts } = useFetch('/api/products?includeNonTrade=true', { lazy: true })
+const { data: customers, pending: pendingCustomers } = useAsyncData(
+  'create_order_customers',
+  () => fetchWithVersionCache('customers_full', '/api/customers', user.value?.id),
+  { lazy: true }
+)
+const { data: products, pending: pendingProducts } = useAsyncData(
+  'create_order_products',
+  () => fetchWithVersionCache('products_all', '/api/products?includeNonTrade=true', user.value?.id),
+  { lazy: true }
+)
 const { data: usersList, execute: fetchUsersList } = useFetch<any[]>('/api/users', {
   immediate: false
 })

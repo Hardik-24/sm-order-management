@@ -1745,8 +1745,8 @@ const openEditModal = async () => {
   
   try {
     const [custRes, prodRes] = await Promise.all([
-      !customersList.value.length ? ($fetch('/api/customers') as Promise<any[]>) : Promise.resolve(null),
-      !productsList.value.length ? ($fetch('/api/products?lite=1&includeNonTrade=true') as Promise<any[]>) : Promise.resolve(null)
+      !customersList.value.length ? fetchWithVersionCache('customers_full', '/api/customers', user.value?.id) : Promise.resolve(null),
+      !productsList.value.length ? fetchWithVersionCache('products_lite_all', '/api/products?lite=1&includeNonTrade=true', user.value?.id) : Promise.resolve(null)
     ])
     if (custRes) customersList.value = custRes
     if (prodRes) productsList.value = prodRes

@@ -17,7 +17,11 @@ import { rankProducts } from '~/utils/search'
 
 definePageMeta({ layout: 'dashboard' })
 
-const { data: products, pending: productsLoading, refresh: refreshProducts } = useFetch('/api/products')
+const { user } = useAuth()
+const { data: products, pending: productsLoading, refresh: refreshProducts } = useAsyncData(
+  'inventory_products',
+  () => fetchWithVersionCache('products_trade', '/api/products', user.value?.id)
+)
 const { data: syncStatusData, refresh: refreshSyncStatus } = useFetch('/api/inventory/sync-status')
 const { data: lastSyncedData, refresh: refreshLastSynced } = useFetch('/api/inventory/last-synced')
 
@@ -73,8 +77,6 @@ const triggerRowAnimation = () => {
     }
   })
 }
-
-const { user } = useAuth()
 
 // Selected product for detail popup
 const selectedProduct = ref<any | null>(null)

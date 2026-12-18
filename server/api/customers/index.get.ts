@@ -10,8 +10,30 @@ export default defineEventHandler(async (event) => {
   const search = typeof query.search === 'string' ? query.search.trim() : ''
   const restricted = await getRestrictedAdminCustomers(event)
   
+  const isLite = query.lite === '1' || query.lite === 'true'
+  const includeInactive = query.includeInactive === 'true'
+  const clientVersion = typeof query.v === 'string' ? query.v.trim() : ''
+
+  // Lightweight 1-row version check when fetching full unfiltered customer list
+  if (!search) {
+    try {
+      const versionSql = isLite
+        ? `SELECT COALESCE((SELECT MAX("updatedAt")::text FROM customers), '') || '|' || (SELECT COUNT(*) FROM customers) AS v`
+        : `SELECT COALESCE((SELECT MAX("updatedAt")::text FROM customers), '') || '|' || (SELECT COUNT(*) FROM customers) || '|' || COALESCE((SELECT MAX("updatedAt")::text FROM customer_addresses), '') || '|' || (SELECT COUNT(*) FROM orders) AS v`
+      const [verRow] = await prisma.$queryRawUnsafe<Array<{ v: string }>>(versionSql)
+      const restrictedSig = restricted?.ids?.length ? restricted.ids.join(',') : ''
+      const catalogVersion = `${verRow?.v || ''}|${isLite ? '1' : '0'}|${includeInactive ? '1' : '0'}|${restrictedSig}`
+      setHeader(event, 'X-Catalog-Version', catalogVersion)
+      if (clientVersion && clientVersion === catalogVersion) {
+        return { unchanged: true, version: catalogVersion }
+      }
+    } catch {
+      // Fallback to normal query if version check fails
+    }
+  }
+
   const where: any = {}
-  if (query.includeInactive !== 'true') {
+  if (!includeInactive) {
     where.isActive = true
   }
   if (restricted && restricted.ids.length > 0) {
@@ -31,8 +53,6 @@ export default defineEventHandler(async (event) => {
       where.AND = multiTokenFilter.AND
     }
   }
-
-  const isLite = query.lite === '1' || query.lite === 'true'
 
   if (isLite) {
     const liteCustomers = await prisma.customer.findMany({

@@ -8,11 +8,31 @@ export default defineEventHandler(async (event) => {
   const categoryId = query.categoryId as string
   const search = typeof query.search === 'string' ? query.search.trim() : ''
   
+  const includeNonTrade = query.includeNonTrade === 'true'
+  const isLite = query.lite === '1' || query.lite === 'true'
+  const clientVersion = typeof query.v === 'string' ? query.v.trim() : ''
+  let catalogVersion = ''
+
+  // Lightweight 1-row version check when fetching full unfiltered catalog
+  if (!search && !categoryId) {
+    try {
+      const [verRow] = await prisma.$queryRawUnsafe<Array<{ v: string }>>(
+        `SELECT COALESCE((SELECT MAX("updatedAt")::text FROM products), '') || '|' || (SELECT COUNT(*) FROM products) || '|' || COALESCE((SELECT MAX("updatedAt")::text FROM categories), '') AS v`
+      )
+      catalogVersion = `${verRow?.v || ''}|${includeNonTrade ? '1' : '0'}|${isLite ? '1' : '0'}`
+      setHeader(event, 'X-Catalog-Version', catalogVersion)
+      if (clientVersion && clientVersion === catalogVersion) {
+        return { unchanged: true, version: catalogVersion }
+      }
+    } catch {
+      // Fallback to normal query if version check fails
+    }
+  }
+
   const where: any = {}
   if (categoryId) where.categoryId = categoryId
 
   // Exclude non-trade internal categories (vehicles, expenses, showroom displays) from standard trade catalog
-  const includeNonTrade = query.includeNonTrade === 'true'
   if (!includeNonTrade && !categoryId) {
     const nonTradeCategories = ['GENERAL', 'Services', 'DISPLAY SHOWROOM', 'MACHINE']
     if (!where.AND) where.AND = []
@@ -36,8 +56,6 @@ export default defineEventHandler(async (event) => {
       where.AND = multiTokenFilter.AND
     }
   }
-
-  const isLite = query.lite === '1' || query.lite === 'true'
 
   const products = await prisma.product.findMany({
     where,
