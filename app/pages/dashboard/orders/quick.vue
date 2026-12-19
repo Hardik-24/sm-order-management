@@ -14,6 +14,8 @@ import PriceHistoryModal from '~/components/orders/PriceHistoryModal.vue'
 import ConfirmDiscardModal from '~/components/ui/ConfirmDiscardModal.vue'
 import { useSnackbar } from '~/composables/useSnackbar'
 import { useMasters } from '~/composables/useMasters'
+import { fetchWithVersionCache } from '~/composables/useCatalogCache'
+import { transformProductToSmart, matchesSmartQuery, type SmartProduct } from '~/composables/useSmartCatalog'
 
 definePageMeta({ layout: 'dashboard' })
 
@@ -63,9 +65,17 @@ const handleCancelDiscard = () => {
   pendingNavigationTarget = null
 }
 
-// ── DATA FETCHING ──────────────────────────────────────────────
-const { data: rawCustomers, pending: loadingCustomers } = await useFetch<any[]>('/api/customers')
-const { data: rawProducts, pending: loadingProducts } = await useFetch<any[]>('/api/products')
+// ── DATA FETCHING (Version-Cached for 0 Extra Egress) ──────────
+const { data: rawCustomers, pending: loadingCustomers } = await useAsyncData<any[]>(
+  'quick_order_customers',
+  () => fetchWithVersionCache('customers_all', '/api/customers', user.value?.id),
+  { default: () => [] }
+)
+const { data: rawProducts, pending: loadingProducts } = await useAsyncData<any[]>(
+  'quick_order_products',
+  () => fetchWithVersionCache('products_all', '/api/products?includeNonTrade=true', user.value?.id),
+  { default: () => [] }
+)
 
 // Fetch Tally Receivables Data (Admin Only) for live credit status
 const { data: tallyReceivablesRes } = await useFetch<any>('/api/admin/tally/receivables')
@@ -319,44 +329,81 @@ watch(selectedCustomerId, (newId) => {
   }
 }, { immediate: true })
 
-// ── CATALOG & SEARCH ───────────────────────────────────────────
+// ── SMART QUICK ORDER (OPTION B) CATALOG & SEARCH ──────────────
 const searchQuery = ref('')
-const selectedCategory = ref('All')
+const selectedCategory = ref('Usual Items')
+const activeQuickChip = ref<string>('')
 const stockFilter = ref<'all' | 'in_stock' | 'out_of_stock'>('all')
 
-// Category Counts & Sorted List
-const categoryCounts = computed(() => {
-  const counts: Record<string, number> = { All: (rawProducts.value || []).length }
+const PORTAL_PILLS = ['Usual Items', 'All', 'Plywood', 'MDF / HDHMR', 'Laminates', 'Doors', 'Hardware', 'Adhesives', 'Appliances'] as const
+const CONTEXTUAL_CHIPS = [
+  { label: '18mm', token: '18mm' },
+  { label: '16.75mm', token: '16.75mm' },
+  { label: '12mm', token: '12mm' },
+  { label: 'BSL', token: 'bsl' },
+  { label: 'OSL', token: 'osl' },
+  { label: 'BWP / 710', token: 'bwp' },
+  { label: 'MR', token: 'mr' },
+  { label: '0° Crank', token: '0 crank' }
+]
+
+const smartProductsMap = computed<Record<string, SmartProduct>>(() => {
+  const map: Record<string, SmartProduct> = {}
   for (const p of rawProducts.value || []) {
-    const name = p.category?.name || p.categoryName || 'Other'
-    counts[name] = (counts[name] || 0) + 1
+    map[p.id] = transformProductToSmart(p)
+  }
+  return map
+})
+
+const portalVisibleProducts = computed(() => {
+  return (rawProducts.value || []).filter(p => smartProductsMap.value[p.id]?.isPortalVisible !== false)
+})
+
+const usualItemsCount = computed(() => {
+  return portalVisibleProducts.value.filter(p => Boolean(customerLastPrices.value[p.id])).length
+})
+
+watch(usualItemsCount, (cnt) => {
+  if (cnt === 0 && selectedCategory.value === 'Usual Items') {
+    selectedCategory.value = 'All'
+  } else if (cnt > 0 && selectedCategory.value === 'All' && !searchQuery.value && !activeQuickChip.value) {
+    selectedCategory.value = 'Usual Items'
+  }
+})
+
+// Category Counts & Sorted List (for "All Groups" modal + Option B Pills)
+const categoryCounts = computed(() => {
+  const counts: Record<string, number> = {
+    All: portalVisibleProducts.value.length,
+    'Usual Items': usualItemsCount.value
+  }
+  for (const p of portalVisibleProducts.value) {
+    const s = smartProductsMap.value[p.id]
+    if (s) {
+      counts[s.portalCategory] = (counts[s.portalCategory] || 0) + 1
+    }
+    const rawCat = p.category?.name || p.categoryName || 'Other'
+    counts[rawCat] = (counts[rawCat] || 0) + 1
   }
   return counts
 })
 
 const allCategories = computed(() => {
   const set = new Set<string>()
-  for (const p of rawProducts.value || []) {
+  for (const p of portalVisibleProducts.value) {
     const name = p.category?.name || p.categoryName
     if (name) set.add(name)
   }
-  const sorted = Array.from(set).sort((a, b) => {
-    const countA = categoryCounts.value[a] || 0
-    const countB = categoryCounts.value[b] || 0
-    return countB - countA // Highest count first
-  })
+  const sorted = Array.from(set).sort((a, b) => (categoryCounts.value[b] || 0) - (categoryCounts.value[a] || 0))
   return ['All', ...sorted]
 })
 
-// Top 4 Quick Chips + Active category if not in top 4
-const TOP_CHIPS_COUNT = 4
 const topCategories = computed(() => {
-  const nonAll = allCategories.value.filter(c => c !== 'All')
-  const top = nonAll.slice(0, TOP_CHIPS_COUNT)
-  if (selectedCategory.value !== 'All' && !top.includes(selectedCategory.value)) {
-    return ['All', selectedCategory.value, ...top.slice(0, TOP_CHIPS_COUNT - 1)]
+  const pills: string[] = [...PORTAL_PILLS]
+  if (selectedCategory.value && !pills.includes(selectedCategory.value)) {
+    pills.splice(2, 0, selectedCategory.value)
   }
-  return ['All', ...top]
+  return pills
 })
 
 // Category Selector Modal / Sheet
@@ -391,7 +438,7 @@ const filteredModalCategories = computed(() => {
 const stockCounts = computed(() => {
   let inStock = 0
   let outOfStock = 0
-  const list = rawProducts.value || []
+  const list = portalVisibleProducts.value
   for (const p of list) {
     if (Number(p.stock) > 0) inStock++
     else outOfStock++
@@ -405,32 +452,43 @@ const stockCounts = computed(() => {
 
 const filteredProducts = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
+  const chip = activeQuickChip.value.trim().toLowerCase()
   const cat = selectedCategory.value
   const stockMode = stockFilter.value
+  const combinedQuery = [q, chip].filter(Boolean).join(' ')
 
-  return (rawProducts.value || []).filter(p => {
+  const list = portalVisibleProducts.value.filter(p => {
     // 1. Stock availability filter
-    if (stockMode === 'in_stock' && !(Number(p.stock) > 0)) {
-      return false
-    }
-    if (stockMode === 'out_of_stock' && Number(p.stock) > 0) {
-      return false
+    if (stockMode === 'in_stock' && !(Number(p.stock) > 0)) return false
+    if (stockMode === 'out_of_stock' && Number(p.stock) > 0) return false
+
+    const s = smartProductsMap.value[p.id]
+
+    // 2. Category / Group / Usual Items filter (search overrides Usual Items so search covers full catalog)
+    if (cat === 'Usual Items') {
+      if (!combinedQuery && !customerLastPrices.value[p.id]) return false
+    } else if (cat !== 'All') {
+      const rawCat = p.category?.name || p.categoryName || ''
+      const matchPortalCat = s?.portalCategory === cat
+      const matchRawCat = rawCat === cat
+      if (!matchPortalCat && !matchRawCat) return false
     }
 
-    // 2. Category / Group filter
-    const pCat = p.category?.name || p.categoryName || ''
-    const matchCat = cat === 'All' || pCat === cat
-    if (!matchCat) return false
-
-    // 3. Search query
-    if (!q) return true
-    const nameMatch = (p.name || '').toLowerCase().includes(q)
-    const skuMatch = (p.sku || '').toLowerCase().includes(q)
-    const brandMatch = (p.brand || '').toLowerCase().includes(q)
-    const catMatch = pCat.toLowerCase().includes(q)
-    const aliasMatch = (p.alias || '').toLowerCase().includes(q)
-    return nameMatch || skuMatch || brandMatch || catMatch || aliasMatch
+    // 3. Smart shorthand + raw ERP fallback search
+    if (!combinedQuery) return true
+    if (s) return matchesSmartQuery(s, combinedQuery)
+    return (p.name || '').toLowerCase().includes(combinedQuery) || (p.sku || '').toLowerCase().includes(combinedQuery)
   })
+
+  // Sort Usual Items by most recently billed first
+  if (cat === 'Usual Items' && !combinedQuery) {
+    return [...list].sort((a, b) => {
+      const da = customerLastPrices.value[a.id]?.daysAgo ?? 9999
+      const db = customerLastPrices.value[b.id]?.daysAgo ?? 9999
+      return da - db
+    })
+  }
+  return list
 })
 
 // ── CATALOG PAGINATION & PROGRESSIVE SCROLL ───────────────────
@@ -451,8 +509,8 @@ const loadMoreProducts = () => {
   }
 }
 
-// Reset visible count when search, category or stock filter changes
-watch([searchQuery, selectedCategory, stockFilter], () => {
+// Reset visible count when search, category, chip or stock filter changes
+watch([searchQuery, selectedCategory, activeQuickChip, stockFilter], () => {
   visibleProductCount.value = PAGE_BATCH_SIZE
   nextTick(() => {
     animateProductCards()
@@ -750,6 +808,10 @@ const onPopState = (e: PopStateEvent) => {
     isPriceHistoryOpen.value = false
     return
   }
+  if (isItemModalOpen.value) {
+    isItemModalOpen.value = false
+    return
+  }
   if (isRateCalcModalOpen.value) {
     isRateCalcModalOpen.value = false
     return
@@ -972,6 +1034,125 @@ const applyCalculatedRate = () => {
     cart.value[rateCalcTargetId.value].applyLastPrice = false
   }
   closeRateCalcModal()
+}
+
+// ── ITEM CONFIGURATOR MODAL (+ ADD / EDIT WITH SQ.FT. CALCULATOR) ──
+const isItemModalOpen = ref(false)
+const itemModalState = ref<{
+  product: any
+  smart: SmartProduct | null
+  qty: number
+  rate: number
+  isTaxInclusive: boolean
+  notes: string
+  sqftRequired: string
+  sqftRateInput: string
+}>({
+  product: null,
+  smart: null,
+  qty: 1,
+  rate: 0,
+  isTaxInclusive: false,
+  notes: '',
+  sqftRequired: '',
+  sqftRateInput: ''
+})
+
+const getCartSqftRate = (productId: string, price: number): { perSqft: string; area: number } | null => {
+  const area = smartProductsMap.value[productId]?.sqftPerUnit
+  if (!area || area <= 0 || !price) return null
+  return {
+    perSqft: (price / area).toFixed(2),
+    area
+  }
+}
+
+const openItemConfigModal = (product: any) => {
+  if (!product) return
+  const existing = cart.value[product.id]
+  const smart = smartProductsMap.value[product.id] || null
+  const hp = customerLastPrices.value[product.id]
+  const lastPrice = hp ? Number(hp.unitPrice || hp.lastPrice || 0) : 0
+
+  const qty = existing ? existing.qty : 1
+  const rate = existing ? existing.customPrice : (lastPrice > 0 ? lastPrice : Number(product.price || 0))
+  const isTaxInclusive = existing ? existing.isTaxInclusive : Boolean(hp?.isTaxInclusive)
+  const notes = existing ? (existing.customSpec || '') : ''
+
+  const area = smart?.sqftPerUnit || 0
+  itemModalState.value = {
+    product,
+    smart,
+    qty,
+    rate,
+    isTaxInclusive,
+    notes,
+    sqftRequired: area > 0 ? String(Number((qty * area).toFixed(2))) : '',
+    sqftRateInput: area > 0 && rate > 0 ? (rate / area).toFixed(2) : ''
+  }
+  isItemModalOpen.value = true
+  pushModalHistory('item-config')
+  animateModalEntry('.item-config-card', false)
+}
+
+const closeItemConfigModal = () => {
+  isItemModalOpen.value = false
+  popModalHistory()
+}
+
+const onModalSqftRequiredInput = (val: string) => {
+  itemModalState.value.sqftRequired = val
+  const area = itemModalState.value.smart?.sqftPerUnit
+  const req = parseFloat(val)
+  if (area && area > 0 && !isNaN(req) && req > 0) {
+    itemModalState.value.qty = Math.max(1, Math.ceil(req / area))
+  }
+}
+
+const onModalQtyChange = (newQty: number) => {
+  const q = Math.max(1, Math.round(Number(newQty) || 1))
+  itemModalState.value.qty = q
+  const area = itemModalState.value.smart?.sqftPerUnit
+  if (area && area > 0) {
+    itemModalState.value.sqftRequired = String(Number((q * area).toFixed(2)))
+  }
+}
+
+const onModalSqftRateInput = (val: string) => {
+  itemModalState.value.sqftRateInput = val
+  const area = itemModalState.value.smart?.sqftPerUnit
+  const r = parseFloat(val)
+  if (area && area > 0 && !isNaN(r) && r >= 0) {
+    itemModalState.value.rate = Math.round(r * area)
+  }
+}
+
+const onModalRateInput = (val: string) => {
+  const r = Number(val) || 0
+  itemModalState.value.rate = r
+  const area = itemModalState.value.smart?.sqftPerUnit
+  if (area && area > 0 && r >= 0) {
+    itemModalState.value.sqftRateInput = (r / area).toFixed(2)
+  }
+}
+
+const saveItemConfigModal = () => {
+  const p = itemModalState.value.product
+  if (!p) return
+  const hp = customerLastPrices.value[p.id]
+  const lastPrice = hp ? Number(hp.unitPrice || hp.lastPrice || 0) : 0
+  const rate = Math.max(0, Number(itemModalState.value.rate) || 0)
+
+  cart.value[p.id] = {
+    id: p.id,
+    qty: Math.max(1, Number(itemModalState.value.qty) || 1),
+    customPrice: rate,
+    isTaxInclusive: itemModalState.value.isTaxInclusive,
+    applyLastPrice: lastPrice > 0 && rate === lastPrice,
+    customSpec: itemModalState.value.notes.trim(),
+    isExpanded: false
+  }
+  closeItemConfigModal()
 }
 
 // ── PRICE HISTORY MODAL ────────────────────────────────────────
@@ -1344,9 +1525,17 @@ const confirmAndPlaceOrder = async () => {
           <input 
             v-model="searchQuery"
             type="text" 
-            placeholder="Search plywood, brand, thickness, finish..." 
-            class="w-full bg-blue-950/60 border border-blue-400/30 rounded-xl py-2 pl-9 pr-3 text-xs text-white placeholder-blue-300/60 focus:outline-hidden focus:border-blue-400"
+            placeholder='Try "710 18", "tesa bsl", "0 crank", "fevicol"...' 
+            class="w-full bg-blue-950/60 border border-blue-400/30 rounded-xl py-2 pl-9 pr-8 text-xs text-white placeholder-blue-300/60 focus:outline-hidden focus:border-blue-400"
           />
+          <button 
+            v-if="searchQuery" 
+            @click="searchQuery = ''"
+            class="absolute right-2.5 top-2.5 text-blue-300 hover:text-white cursor-pointer"
+            title="Clear search"
+          >
+            <X class="w-3.5 h-3.5" />
+          </button>
         </div>
 
         <button 
@@ -1386,6 +1575,23 @@ const confirmAndPlaceOrder = async () => {
         >
           <span>All Groups ({{ allCategories.length - 1 }})</span>
           <ChevronDown class="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      <!-- Contextual Quick Filter Chips -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5 text-[11px]">
+        <span class="text-[10px] font-semibold text-blue-300/80 uppercase tracking-wider shrink-0 mr-0.5">Quick:</span>
+        <button
+          v-for="chip in CONTEXTUAL_CHIPS"
+          :key="chip.token"
+          type="button"
+          @click="activeQuickChip = activeQuickChip === chip.token ? '' : chip.token"
+          class="px-2.5 py-0.5 rounded-full font-semibold whitespace-nowrap transition-all cursor-pointer border"
+          :class="activeQuickChip === chip.token
+            ? 'bg-amber-400 text-amber-950 border-amber-300 shadow-xs'
+            : 'bg-blue-950/50 text-blue-200 border-blue-400/25 hover:bg-blue-900/70'"
+        >
+          {{ chip.label }}
         </button>
       </div>
     </div>
@@ -1492,16 +1698,20 @@ const confirmAndPlaceOrder = async () => {
               </button>
             </div>
 
-            <!-- Line 2: Product Name Full -->
+            <!-- Option B Line 1: Clean Modular Display Title -->
             <h4 class="font-bold text-slate-900 text-xs sm:text-sm mt-1.5 break-words leading-snug">
-              {{ item.name }}
+              {{ smartProductsMap[item.id]?.displayTitle || item.name }}
             </h4>
 
-            <!-- Line 3: Unique Alias (show only if distinct from product name) -->
-            <div v-if="getProductAlias(item)" class="mt-1">
-              <span class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                <span class="text-slate-400 font-sans">Alias:</span>
-                <span>{{ getProductAlias(item) }}</span>
+            <!-- Option B Line 2: Grey Sub-tags + Subtle Raw ERP Reference for Beta Verification -->
+            <div class="mt-0.5 flex items-center gap-2 flex-wrap text-[11px] text-slate-500 font-medium">
+              <span>{{ smartProductsMap[item.id]?.displaySubtitle }}</span>
+              <span
+                v-if="smartProductsMap[item.id]?.displayTitle && smartProductsMap[item.id]?.displayTitle !== item.name"
+                class="text-[10px] font-mono text-slate-400 truncate max-w-full"
+                :title="'Raw Busy ERP Name: ' + item.name"
+              >
+                • ERP: {{ item.name }}
               </span>
             </div>
 
@@ -1523,39 +1733,50 @@ const confirmAndPlaceOrder = async () => {
             </div>
           </div>
 
-          <!-- Quantity Stepper with Direct Keyboard Typing -->
+          <!-- Quantity Stepper with Direct Keyboard Typing & Modal Edit -->
           <div class="shrink-0">
             <div 
               v-if="cart[item.id] && cart[item.id].qty > 0"
-              class="flex items-center bg-emerald-50 border border-emerald-300 rounded-xl p-1 gap-1 shadow-2xs"
+              class="flex items-center gap-1"
             >
-              <button 
-                @click="handleAddToCart(item, -1, $event)" 
-                class="w-8 h-8 rounded-lg bg-white text-emerald-800 hover:bg-emerald-100 flex items-center justify-center text-sm font-bold transition-colors cursor-pointer"
-              >
-                <Minus class="w-4 h-4" />
-              </button>
-              
-              <input 
-                type="number" 
-                min="1"
-                :value="cart[item.id].qty"
-                @change="setDirectCartQty(item.id, ($event.target as HTMLInputElement).value)"
-                class="w-14 sm:w-16 h-8 text-center font-mono font-bold text-sm sm:text-base text-emerald-950 bg-white border border-emerald-300 rounded-md focus:outline-hidden focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
-                title="Type any quantity directly"
-              />
+              <div class="flex items-center bg-emerald-50 border border-emerald-300 rounded-xl p-1 gap-1 shadow-2xs">
+                <button 
+                  @click="handleAddToCart(item, -1, $event)" 
+                  class="w-8 h-8 rounded-lg bg-white text-emerald-800 hover:bg-emerald-100 flex items-center justify-center text-sm font-bold transition-colors cursor-pointer"
+                >
+                  <Minus class="w-4 h-4" />
+                </button>
+                
+                <input 
+                  type="number" 
+                  min="1"
+                  :value="cart[item.id].qty"
+                  @change="setDirectCartQty(item.id, ($event.target as HTMLInputElement).value)"
+                  class="w-12 sm:w-14 h-8 text-center font-mono font-bold text-sm sm:text-base text-emerald-950 bg-white border border-emerald-300 rounded-md focus:outline-hidden focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
+                  title="Type any quantity directly"
+                />
 
-              <button 
-                @click="handleAddToCart(item, 1, $event)" 
-                class="w-8 h-8 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 flex items-center justify-center text-sm font-bold transition-colors cursor-pointer"
+                <button 
+                  @click="handleAddToCart(item, 1, $event)" 
+                  class="w-8 h-8 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 flex items-center justify-center text-sm font-bold transition-colors cursor-pointer"
+                >
+                  <Plus class="w-4 h-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                @click="openItemConfigModal(item)"
+                class="h-10 px-2.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-[11px] font-bold flex items-center justify-center cursor-pointer transition-colors"
+                title="Edit rate, tax, notes & sq.ft."
               >
-                <Plus class="w-4 h-4" />
+                <Calculator class="w-3.5 h-3.5" />
               </button>
             </div>
 
             <button 
               v-else
-              @click="handleAddToCart(item, 1, $event)"
+              @click="openItemConfigModal(item)"
               class="h-9 px-4 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 hover:border-blue-600 text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
             >
               <Plus class="w-4 h-4" />
@@ -1693,7 +1914,7 @@ const confirmAndPlaceOrder = async () => {
                       Custom Item
                     </span>
                     <h5 class="text-xs sm:text-sm font-bold text-slate-900 break-words leading-snug">
-                      {{ c.isCustom ? c.customName : ((rawProducts || []).find(x => x.id === c.id)?.name || 'Product') }}
+                      {{ c.isCustom ? c.customName : (smartProductsMap[c.id]?.displayTitle || (rawProducts || []).find(x => x.id === c.id)?.name || 'Product') }}
                     </h5>
                     <span v-if="c.applyLastPrice" class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-purple-100 text-purple-800">
                       Last Price
@@ -1701,18 +1922,26 @@ const confirmAndPlaceOrder = async () => {
                     <span v-if="c.isTaxInclusive" class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-blue-100 text-blue-800">
                       Incl. Tax
                     </span>
-                  </div>
-
-                  <!-- Unique Alias in Cart Review (only if unique and distinct from name) -->
-                  <div v-if="getProductAlias(c.isCustom ? c : (rawProducts || []).find(x => x.id === c.id))" class="mt-0.5">
-                    <span class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                      <span class="text-slate-400 font-sans">Alias:</span>
-                      <span>{{ getProductAlias(c.isCustom ? c : (rawProducts || []).find(x => x.id === c.id)) }}</span>
+                    <span v-else class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-slate-200/80 text-slate-700">
+                      +{{ getItemTaxRate(c) }}% GST
                     </span>
                   </div>
-                  <div class="text-xs sm:text-sm text-slate-600 font-mono mt-1">
-                    ₹{{ c.customPrice.toLocaleString('en-IN') }} × {{ c.qty }} = 
-                    <span class="font-bold text-blue-950 font-mono text-sm sm:text-base">₹{{ (c.customPrice * c.qty).toLocaleString('en-IN') }}</span>
+
+                  <div class="text-xs sm:text-sm text-slate-600 font-mono mt-1 flex items-center gap-2 flex-wrap">
+                    <span>
+                      ₹{{ c.customPrice.toLocaleString('en-IN') }} × {{ c.qty }} = 
+                      <span class="font-bold text-blue-950 font-mono text-sm sm:text-base">₹{{ (c.customPrice * c.qty).toLocaleString('en-IN') }}</span>
+                    </span>
+                    <span
+                      v-if="!c.isCustom && getCartSqftRate(c.id, c.customPrice)"
+                      class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200"
+                    >
+                      ₹{{ getCartSqftRate(c.id, c.customPrice)!.perSqft }} / sq.ft. ({{ getCartSqftRate(c.id, c.customPrice)!.area }} sq.ft.)
+                    </span>
+                  </div>
+
+                  <div v-if="c.customSpec" class="mt-1 text-[11px] text-amber-900 bg-amber-50 border border-amber-200/80 rounded-lg px-2 py-1 inline-block">
+                    <span class="font-bold">Note:</span> {{ c.customSpec }}
                   </div>
                 </div>
 
@@ -2674,6 +2903,216 @@ const confirmAndPlaceOrder = async () => {
             </button>
           </div>
 
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- ========================================================================= -->
+    <!-- ADD / EDIT ITEM MODAL (Price, Tax Incl/Excl, Notes & Sq.Ft. Calculator)  -->
+    <!-- ========================================================================= -->
+    <Teleport to="body">
+      <div
+        v-if="isItemModalOpen && itemModalState.product"
+        class="fixed inset-0 bg-slate-900/60 z-[900] backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        @click.self="closeItemConfigModal"
+      >
+        <div class="item-config-card bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col">
+          <!-- Header -->
+          <div class="p-4 border-b border-slate-100 flex items-start justify-between gap-3 bg-slate-50/70">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 uppercase">
+                  {{ itemModalState.smart?.portalCategory || 'Item' }}
+                </span>
+                <span
+                  class="text-[10px] font-semibold px-2 py-0.5 rounded-md border"
+                  :class="itemModalState.product.stock > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'"
+                >
+                  {{ itemModalState.product.stock > 0 ? `${itemModalState.product.stock} in stock` : 'Out of stock' }}
+                </span>
+              </div>
+              <h4 class="font-bold text-slate-900 text-sm mt-1.5 leading-snug">
+                {{ itemModalState.smart?.displayTitle || itemModalState.product.name }}
+              </h4>
+              <p class="text-[11px] text-slate-500 mt-0.5">
+                {{ itemModalState.smart?.displaySubtitle }}
+              </p>
+            </div>
+            <button
+              type="button"
+              @click="closeItemConfigModal"
+              class="w-8 h-8 rounded-full bg-slate-200/70 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+
+          <!-- Body -->
+          <div class="p-4 space-y-4 overflow-y-auto text-xs">
+            <!-- Quantity + Rate Row -->
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">
+                  Quantity ({{ itemModalState.product.unit || 'Nos.' }})
+                </label>
+                <div class="flex items-center border border-slate-300 rounded-xl overflow-hidden bg-white h-10">
+                  <button
+                    type="button"
+                    @click="onModalQtyChange(itemModalState.qty - 1)"
+                    class="w-9 h-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center font-bold cursor-pointer"
+                  >
+                    <Minus class="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    type="number"
+                    min="1"
+                    :value="itemModalState.qty"
+                    @input="onModalQtyChange(Number(($event.target as HTMLInputElement).value))"
+                    class="w-full text-center font-mono font-bold text-sm text-slate-900 focus:outline-hidden"
+                  />
+                  <button
+                    type="button"
+                    @click="onModalQtyChange(itemModalState.qty + 1)"
+                    class="w-9 h-full bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center font-bold cursor-pointer"
+                  >
+                    <Plus class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">
+                  Rate (₹ / {{ itemModalState.product.unit || 'Unit' }})
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  :value="itemModalState.rate"
+                  @input="onModalRateInput(($event.target as HTMLInputElement).value)"
+                  class="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono font-bold text-sm text-slate-900 focus:outline-hidden focus:border-blue-600"
+                />
+              </div>
+            </div>
+
+            <!-- Last Customer Price Helper -->
+            <div
+              v-if="customerLastPrices[itemModalState.product.id]?.unitPrice || customerLastPrices[itemModalState.product.id]?.lastPrice"
+              class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-purple-50 border border-purple-200/80 text-purple-900"
+            >
+              <div class="flex items-center gap-1.5 min-w-0">
+                <Clock class="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                <span class="font-semibold truncate">
+                  Last Billed: ₹{{ Number(customerLastPrices[itemModalState.product.id].unitPrice || customerLastPrices[itemModalState.product.id].lastPrice).toLocaleString('en-IN') }}
+                </span>
+              </div>
+              <button
+                type="button"
+                @click="onModalRateInput(String(customerLastPrices[itemModalState.product.id].unitPrice || customerLastPrices[itemModalState.product.id].lastPrice))"
+                class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-purple-600 text-white hover:bg-purple-700 cursor-pointer shrink-0"
+              >
+                Use Last
+              </button>
+            </div>
+
+            <!-- Tax Mode Toggle (Incl / Excl) -->
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div>
+                <div class="font-bold text-slate-800">GST Tax Mode</div>
+                <div class="text-[10px] text-slate-500">Rate includes {{ itemModalState.product.taxRate ?? 18 }}% GST or is exclusive</div>
+              </div>
+              <div class="flex rounded-lg bg-slate-200/80 p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  @click="itemModalState.isTaxInclusive = false"
+                  class="px-2.5 py-1 rounded-md cursor-pointer transition-all"
+                  :class="!itemModalState.isTaxInclusive ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'"
+                >
+                  Excl. GST
+                </button>
+                <button
+                  type="button"
+                  @click="itemModalState.isTaxInclusive = true"
+                  class="px-2.5 py-1 rounded-md cursor-pointer transition-all"
+                  :class="itemModalState.isTaxInclusive ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600'"
+                >
+                  Incl. GST
+                </button>
+              </div>
+            </div>
+
+            <!-- Live Sq.Ft. Calculator (for Sheet Goods & Doors) -->
+            <div
+              v-if="itemModalState.smart?.sqftPerUnit"
+              class="p-3 rounded-2xl bg-teal-50/70 border border-teal-200 space-y-2.5"
+            >
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-teal-900 flex items-center gap-1.5">
+                  <Calculator class="w-3.5 h-3.5 text-teal-700" />
+                  <span>Sq.Ft. Calculator</span>
+                </span>
+                <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-teal-100 text-teal-800">
+                  {{ itemModalState.smart.sqftPerUnit }} sq.ft. / sheet
+                </span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[10px] font-bold text-teal-800 mb-1">Required Sq.Ft. → Sheets</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    :value="itemModalState.sqftRequired"
+                    @input="onModalSqftRequiredInput(($event.target as HTMLInputElement).value)"
+                    placeholder="e.g. 320"
+                    class="w-full h-9 px-2.5 bg-white border border-teal-300 rounded-xl font-mono font-bold text-slate-900 focus:outline-hidden focus:border-teal-600"
+                  />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold text-teal-800 mb-1">Rate / Sq.Ft. (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    :value="itemModalState.sqftRateInput"
+                    @input="onModalSqftRateInput(($event.target as HTMLInputElement).value)"
+                    placeholder="e.g. 50"
+                    class="w-full h-9 px-2.5 bg-white border border-teal-300 rounded-xl font-mono font-bold text-slate-900 focus:outline-hidden focus:border-teal-600"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <!-- Item Notes -->
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Item Notes (Optional)</label>
+              <input
+                v-model="itemModalState.notes"
+                type="text"
+                placeholder="e.g. Cut to size, shade #3091, urgent..."
+                class="w-full h-9 px-3 border border-slate-300 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:outline-hidden focus:border-blue-600"
+              />
+            </div>
+          </div>
+
+          <!-- Footer -->
+          <div class="p-4 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
+            <div>
+              <div class="text-[10px] font-semibold text-slate-500 uppercase">Line Total</div>
+              <div class="text-base font-black font-mono text-blue-950">
+                ₹{{ ((Number(itemModalState.rate) || 0) * (Number(itemModalState.qty) || 1)).toLocaleString('en-IN') }}
+              </div>
+            </div>
+            <button
+              type="button"
+              @click="saveItemConfigModal"
+              class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md active:scale-95 transition-all cursor-pointer flex items-center gap-1.5"
+            >
+              <Check class="w-4 h-4" />
+              <span>{{ cart[itemModalState.product.id] ? 'Update Item' : 'Add to Order' }}</span>
+            </button>
+          </div>
         </div>
       </div>
     </Teleport>

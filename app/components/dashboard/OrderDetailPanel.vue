@@ -339,9 +339,6 @@ const navigationTabs = computed(() => {
 
 watch(() => order.value?.id, () => {
   tabScrollPositions.value = {}
-  if (drawerBodyRef.value) {
-    drawerBodyRef.value.scrollTop = 0
-  }
   if (isChildBatch.value && activeTab.value === 'BATCHES') {
     activeTab.value = 'DETAILS'
   } else if (!isChildBatch.value && activeTab.value === 'MASTER_ORDER') {
@@ -858,6 +855,9 @@ watch(() => props.isOpen, async (open) => {
   isMarginExpanded.value = false
   if (open) {
     navigationStack.value = []
+    activeTab.value = 'DETAILS'
+    tabScrollPositions.value = {}
+    if (drawerBodyRef.value) drawerBodyRef.value.scrollTop = 0
     if (props.orderId) {
       await fetchOrder(props.orderId)
     }
@@ -874,6 +874,9 @@ watch(() => props.orderId, async (newId) => {
     const isInternalNavigation = navigationStack.value.some(entry => entry.orderId === newId)
     if (!isInternalNavigation) {
       navigationStack.value = []
+      activeTab.value = 'DETAILS'
+      tabScrollPositions.value = {}
+      if (drawerBodyRef.value) drawerBodyRef.value.scrollTop = 0
     }
     await fetchOrder(newId)
   }
@@ -1020,14 +1023,6 @@ const fetchOrder = async (id: string, silent = false) => {
         }
       }) || [],
       holdReason: data.packingStatus?.holdReason || ''
-    }
-    if (!silent) {
-      nextTick(() => {
-        if (itemsTbodyRef.value) {
-          const rows = itemsTbodyRef.value.querySelectorAll('tr')
-          animateStagger(rows, { duration: 0.18, stagger: 0.02, y: 4 })
-        }
-      })
     }
   } catch (error: any) {
     console.error('Failed to fetch order:', error)
@@ -2797,7 +2792,7 @@ onUnmounted(() => {
               <div class="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-emerald-600/10 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-200/50">
                 <TrendingUp class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-700" />
               </div>
-              <div class="flex items-center gap-2 min-w-0 flex-wrap">
+              <div class="flex items-center gap-2 min-w-0 flex-wrap min-h-[24px]">
                 <span class="text-xs font-bold text-gray-900 group-hover:text-emerald-900 transition-colors">
                   Profitability Summary
                 </span>
