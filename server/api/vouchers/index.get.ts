@@ -1,4 +1,4 @@
-import { requireAuth } from '~~/server/utils/auth'
+import { requirePagePermission } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
 import { buildMultiTokenPrismaOr } from '~~/server/utils/search'
 import {
@@ -9,7 +9,7 @@ import {
 import { getRestrictedAdminCustomers } from '~~/server/utils/adminCustomers'
 
 export default defineEventHandler(async (event) => {
-  await requireAuth(event)
+  await requirePagePermission(event, 'VOUCHERS')
   const query = getQuery(event)
   const restricted = await getRestrictedAdminCustomers(event)
 

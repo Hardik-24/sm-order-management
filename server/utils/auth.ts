@@ -186,3 +186,62 @@ export async function requireActionPermission(
   return sessionUser
 }
 
+const DEFAULT_ROLE_PAGES_SERVER: Record<string, string[]> = {
+  SUPERVISOR: [
+    'OVERVIEW', 'ANALYTICS', 'ORDERS', 'CREATE_ORDER', 'ORDER_REQUESTS', 'CHAT',
+    'QUOTATIONS', 'PENDING_ORDERS', 'APPROVE_ORDERS', 'PACKING', 'BILLING', 'DELIVERY', 'DRIVER_SETTLEMENT', 'INVENTORY',
+    'CUSTOMERS', 'PRODUCTS', 'VOUCHERS', 'PURCHASES', 'REPORTS'
+  ],
+  SALES: [
+    'OVERVIEW', 'ANALYTICS', 'ORDERS', 'CREATE_ORDER', 'ORDER_REQUESTS', 'CHAT',
+    'QUOTATIONS', 'PENDING_ORDERS', 'APPROVE_ORDERS', 'CUSTOMERS', 'PRODUCTS', 'VOUCHERS', 'INVENTORY', 'REPORTS'
+  ],
+  BILLING: [
+    'OVERVIEW', 'ORDERS', 'QUOTATIONS', 'BILLING', 'CUSTOMERS', 'PRODUCTS', 'VOUCHERS', 'REPORTS', 'CHAT'
+  ],
+  PACKING: [
+    'OVERVIEW', 'ORDERS', 'PACKING', 'INVENTORY', 'CHAT'
+  ],
+  DELIVERY: [
+    'OVERVIEW', 'ORDERS', 'DELIVERY', 'DRIVER_PORTAL', 'CHAT'
+  ],
+}
+
+/** Require page access permission (matches client getEffectiveAllowedPages logic) */
+export async function requirePagePermission(
+  event: H3Event,
+  pageKey: string
+): Promise<SessionUser> {
+  const sessionUser = requireAuth(event)
+  if (sessionUser.role === 'ADMIN') {
+    return sessionUser
+  }
+
+  const { prisma } = await import('~~/server/utils/prisma')
+  const dbUser = await prisma.user.findUnique({
+    where: { id: sessionUser.id },
+    select: { id: true, role: true, isActive: true, allowedPages: true }
+  })
+
+  if (!dbUser || !dbUser.isActive) {
+    throw createError({ statusCode: 401, statusMessage: 'User inactive or not found' })
+  }
+
+  if (dbUser.role === 'ADMIN') {
+    return sessionUser
+  }
+
+  const effectivePages = (Array.isArray(dbUser.allowedPages) && dbUser.allowedPages.length > 0)
+    ? dbUser.allowedPages.filter(k => k !== 'NONE')
+    : (DEFAULT_ROLE_PAGES_SERVER[dbUser.role] || [])
+
+  if (!effectivePages.includes(pageKey)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: `Forbidden: You do not have permission to access ${pageKey}.`
+    })
+  }
+
+  return sessionUser
+}
+

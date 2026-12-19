@@ -1,4 +1,4 @@
-import { requireAuth } from '~~/server/utils/auth'
+import { requirePagePermission } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
 import {
   normalizeVoucherItems,
@@ -7,7 +7,7 @@ import {
 } from '~~/server/utils/voucherProfitability'
 
 export default defineEventHandler(async (event) => {
-  await requireAuth(event)
+  await requirePagePermission(event, 'VOUCHERS')
   const id = getRouterParam(event, 'id')
 
   if (!id) {
