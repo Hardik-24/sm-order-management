@@ -63,20 +63,13 @@
       </div>
 
       <!-- CREATE -->
-      <div v-if="(['ADMIN', 'SUPERVISOR', 'SALES'].includes(user?.role || '') && canAccessRoute('/dashboard/orders/create')) || (user?.role === 'ADMIN' && canAccessRoute('/dashboard/orders/quick')) || canAccessRoute('/dashboard/quotations')">
+      <div v-if="(['ADMIN', 'SUPERVISOR', 'SALES'].includes(user?.role || '') && canAccessRoute('/dashboard/orders/create')) || canAccessRoute('/dashboard/quotations')">
         <h3 v-if="!isSidebarCollapsed" class="mb-3 px-3 text-[10px] font-bold uppercase tracking-widest text-gray-500 whitespace-nowrap">CREATE</h3>
         <div v-else class="mb-3 h-3 flex justify-center border-b border-gray-800 mx-2"></div>
         <nav class="flex flex-col gap-1">
           <NuxtLink v-if="['ADMIN', 'SUPERVISOR', 'SALES'].includes(user?.role || '') && canAccessRoute('/dashboard/orders/create')" to="/dashboard/orders/create" title="Create Order" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/orders/create') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
             <PenTool class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/orders/create') ? 'text-sky-400' : 'text-gray-400'" />
             <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap">Create Order</span>
-          </NuxtLink>
-          <NuxtLink v-if="user?.role === 'ADMIN' && canAccessRoute('/dashboard/orders/quick')" to="/dashboard/orders/quick" title="Quick Order (Admin Beta)" class="flex items-center gap-3 rounded-md py-2 text-sm transition-colors" :class="[isLinkActive('/dashboard/orders/quick') ? 'bg-[#182d47] text-amber-300 font-semibold' : 'text-amber-400/90 hover:bg-gray-800/50 hover:text-amber-300', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
-            <Zap class="shrink-0 w-4 h-4 text-amber-400" />
-            <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap flex items-center gap-1.5 text-xs">
-              <span>Quick Order</span>
-              <span class="text-[8px] font-bold px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30">BETA</span>
-            </span>
           </NuxtLink>
           <NuxtLink v-if="canAccessRoute('/dashboard/quotations')" to="/dashboard/quotations?create=1" @click="handleCreateQuotationNav" title="Create Quotation" class="flex items-center gap-3 rounded-md py-2.5 text-sm transition-colors" :class="[isLinkActive('/dashboard/quotations?create=1') ? 'bg-[#182d47] text-[#e8e0d4]' : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200', isSidebarCollapsed ? 'justify-center px-0' : 'px-3']">
             <Calculator class="shrink-0 w-4 h-4 transition-colors" :class="isLinkActive('/dashboard/quotations?create=1') ? 'text-sky-400' : 'text-gray-400'" />
@@ -455,28 +448,6 @@
                 <div class="flex flex-col">
                   <span class="text-sm font-semibold text-gray-100">Create Order</span>
                   <span class="text-[11px] text-gray-400">Full sales order entry form</span>
-                </div>
-              </div>
-              <ChevronRight class="w-4 h-4 text-gray-500" />
-            </NuxtLink>
-
-            <NuxtLink
-              v-if="user?.role === 'ADMIN' && canAccessRoute('/dashboard/orders/quick')"
-              to="/dashboard/orders/quick"
-              @click="onSheetItemClick"
-              class="flex items-center justify-between p-3.5 rounded-xl bg-[#242424] hover:bg-[#2a2a2a] border border-amber-500/30 transition-all active:scale-[0.98]"
-              :class="{ 'ring-1 ring-amber-500/60 bg-amber-950/30 border-amber-500/40 text-amber-300': route.path === '/dashboard/orders/quick' }"
-            >
-              <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center shrink-0">
-                  <Zap class="w-5 h-5" />
-                </div>
-                <div class="flex flex-col">
-                  <span class="text-sm font-semibold text-gray-100 flex items-center gap-1.5">
-                    <span>Quick Stock Order</span>
-                    <span class="text-[8px] font-bold px-1.5 py-0.2 rounded bg-amber-400 text-slate-950">ADMIN BETA</span>
-                  </span>
-                  <span class="text-[11px] text-gray-400">Stock-to-Cart modern ordering workflow</span>
                 </div>
               </div>
               <ChevronRight class="w-4 h-4 text-gray-500" />

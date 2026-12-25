@@ -434,8 +434,18 @@
                               <th class="py-2 px-1.5 text-right w-16">MRP (₹)</th>
                               <th v-if="showDiscountColumn" class="py-2 px-1 text-center w-11">Disc %</th>
                               <th class="py-2 px-1 text-center w-8">UoM</th>
-                              <th class="py-2 px-1.5 text-right w-20">Rate (₹)</th>
-                              <th class="py-2 px-1.5 text-right w-20">Total (₹)</th>
+                              <th class="py-2 px-1.5 text-right w-24 leading-tight">
+                                <div>Rate (₹)</div>
+                                <div class="text-[8px] font-semibold normal-case tracking-normal text-blue-100/90">
+                                  {{ taxMode === 'EXTRA' ? '(Excl. GST)' : '(Incl. GST)' }}
+                                </div>
+                              </th>
+                              <th class="py-2 px-1.5 text-right w-24 leading-tight">
+                                <div>Total (₹)</div>
+                                <div class="text-[8px] font-semibold normal-case tracking-normal text-blue-100/90">
+                                  {{ taxMode === 'EXTRA' ? '(Excl. GST)' : '(Incl. GST)' }}
+                                </div>
+                              </th>
                             </tr>
                           </thead>
                           <tbody class="divide-y divide-gray-100">
@@ -450,13 +460,24 @@
                               >
                                 {{ it.quantity }}
                               </td>
-                              <td class="py-2 px-1.5 text-right font-bold text-gray-700 whitespace-nowrap tabular-nums">₹{{ formatSlipNumber(it.mrp) }}</td>
-                              <td v-if="showDiscountColumn" class="py-2 px-1 text-center font-bold text-emerald-700 tabular-nums">{{ it.discount ? it.discount + '%' : '-' }}</td>
+                              <td class="py-2 px-1.5 text-right font-bold text-gray-700 whitespace-nowrap tabular-nums">₹{{ formatSlipNumber(getSlipMrp(it)) }}</td>
+                              <td v-if="showDiscountColumn" class="py-2 px-1 text-center font-bold text-emerald-700 tabular-nums">{{ it.discount ? formatDiscountDisplay(it.discount) + '%' : '-' }}</td>
                               <td class="py-2 px-1 text-center font-bold text-gray-700 text-[10px]">{{ it.uom }}</td>
-                              <td class="py-2 px-1.5 text-right font-black text-[#1b3b5f] whitespace-nowrap tabular-nums">₹{{ calculateUnitRate(it).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</td>
-                              <td class="py-2 px-1.5 text-right font-black text-gray-950 whitespace-nowrap tabular-nums">₹{{ formatSlipNumber(calculateLineTotal(it)) }}</td>
+                              <td class="py-2 px-1.5 text-right font-black text-[#1b3b5f] whitespace-nowrap tabular-nums">₹{{ getSlipUnitRate(it).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</td>
+                              <td class="py-2 px-1.5 text-right font-black text-gray-950 whitespace-nowrap tabular-nums">₹{{ formatSlipNumber(getSlipLineTotal(it)) }}</td>
                             </tr>
                           </tbody>
+                          <tfoot>
+                            <tr class="bg-slate-100/90 border-t-2 border-slate-300 text-[11px] font-black text-[#1b3b5f]">
+                              <td colspan="4" class="py-2 px-2 text-right uppercase tracking-wider">Total</td>
+                              <td class="py-2 px-1 text-center tabular-nums">{{ totalQuantity }}</td>
+                              <td class="py-2 px-1.5 text-right whitespace-nowrap tabular-nums text-gray-800">₹{{ formatSlipNumber(totalMrp) }}</td>
+                              <td v-if="showDiscountColumn" class="py-2 px-1 text-center text-emerald-700">-</td>
+                              <td class="py-2 px-1"></td>
+                              <td class="py-2 px-1.5"></td>
+                              <td class="py-2 px-1.5 text-right whitespace-nowrap tabular-nums text-gray-950">₹{{ formatSlipNumber(subtotal) }}</td>
+                            </tr>
+                          </tfoot>
                         </table>
                       </div>
 
@@ -1004,9 +1025,14 @@
                     <th class="py-2.5 px-2 w-28 text-right">MRP (₹)</th>
                     <th class="py-2.5 px-2 w-12 text-center">UoM</th>
                     <th class="py-2.5 px-2.5 w-20 text-center bg-amber-50/40 border-x border-amber-100">Disc %</th>
-                    <th class="py-2.5 px-2.5 w-20 text-center bg-sky-50/40 border-r border-sky-100" title="Tax bracket per item. Prefilled from Sheets.">GST %</th>
-                    <th class="py-2.5 px-3 w-24 text-right bg-emerald-50/30">Net Rate (₹)</th>
-                    <th class="py-2.5 px-3 w-28 text-right">Total (₹)</th>
+                    <th class="py-2.5 px-2.5 w-24 text-center bg-sky-50/40 border-r border-sky-100" title="Tax bracket & entered price type per item">GST %</th>
+                    <th class="py-2.5 px-3 w-28 text-right bg-emerald-50/30">Rate (₹)</th>
+                    <th class="py-2.5 px-3 w-28 text-right leading-tight">
+                      <div>Total (₹)</div>
+                      <div class="text-[9px] font-semibold normal-case tracking-normal text-gray-500">
+                        {{ taxMode === 'EXTRA' ? '(Excl. GST)' : '(Incl. GST)' }}
+                      </div>
+                    </th>
                     <th class="py-2.5 px-2 w-8 text-center"></th>
                   </tr>
                 </thead>
@@ -1183,37 +1209,131 @@
                           type="number"
                           min="0"
                           max="100"
-                          step="0.5"
+                          step="any"
                           class="w-12 text-center font-bold text-xs border border-amber-300 rounded-lg py-0.5 bg-white text-amber-900"
                         />
                         <span class="text-[10px] text-amber-700 font-bold">%</span>
                       </div>
                     </td>
 
-                    <!-- GST % (Tax Bracket) -->
-                    <td class="py-2.5 px-2.5 bg-sky-50/20 border-r border-sky-100/60 text-center">
-                      <div class="inline-flex items-center gap-0.5 justify-center">
+                    <!-- GST % (Locked by default to prevent accidental changes) -->
+                    <td class="py-2.5 px-2 bg-sky-50/20 border-r border-sky-100/60 text-center">
+                      <div v-if="taxMode === 'INCLUSIVE' && isRowTaxInclusive(row)" class="inline-flex items-center gap-0.5 justify-center opacity-50">
+                        <input
+                          :value="row.gstRate ?? 18"
+                          type="number"
+                          disabled
+                          title="Row is already Incl. GST for an Inclusive slip"
+                          class="w-12 text-center font-bold text-xs border border-gray-200 rounded-lg py-0.5 bg-gray-100 text-gray-400 cursor-not-allowed outline-none"
+                        />
+                        <span class="text-[10px] font-bold text-gray-400">%</span>
+                      </div>
+
+                      <button
+                        v-else-if="!isGstRowUnlocked(row)"
+                        type="button"
+                        @click="requestEditGst(row)"
+                        title="Click to unlock and edit GST %"
+                        class="inline-flex items-center gap-1 justify-center px-2 py-0.5 rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 font-bold text-xs transition cursor-pointer"
+                      >
+                        <span class="tabular-nums">{{ row.gstRate ?? 18 }}%</span>
+                        <Lock class="w-2.5 h-2.5 text-sky-500" />
+                      </button>
+
+                      <div v-else class="inline-flex items-center gap-0.5 justify-center">
                         <input
                           v-model.number="row.gstRate"
+                          @wheel.prevent
                           type="number"
                           min="0"
                           max="100"
                           step="0.5"
                           placeholder="18"
-                          class="w-12 text-center font-bold text-xs border border-sky-300 rounded-lg py-0.5 bg-white text-sky-950 focus:ring-1 focus:ring-sky-500 outline-none"
+                          title="Tax bracket per item (unlocked)"
+                          class="w-12 text-center font-bold text-xs border border-sky-400 rounded-lg py-0.5 bg-white text-sky-950 focus:ring-1 focus:ring-sky-500 outline-none"
                         />
-                        <span class="text-[10px] text-sky-700 font-bold">%</span>
+                        <span class="text-[10px] font-bold text-sky-700">%</span>
                       </div>
                     </td>
 
-                    <!-- Net Rate -->
-                    <td class="py-2.5 px-3 text-right bg-emerald-50/20 font-bold text-emerald-900">
-                      ₹{{ calculateUnitRate(row).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}
+                    <!-- Net Rate + Incl. Tax Checkbox -->
+                    <td class="py-2.5 px-2.5 text-right bg-emerald-50/20 font-bold text-emerald-900">
+                      <div class="flex flex-col items-end gap-1">
+                        <div class="inline-flex items-center gap-0.5 justify-end">
+                          <span class="text-[11px] text-emerald-700 font-bold">₹</span>
+                          <input
+                            :value="getNetRateInputValue(row, idx)"
+                            @focus="onNetRateFocus(row, idx)"
+                            @input="onNetRateInput(row, idx, $event)"
+                            @blur="onNetRateBlur"
+                            type="number"
+                            min="0"
+                            step="any"
+                            title="Edit Rate to auto-calculate Disc %"
+                            class="w-24 text-right font-bold text-xs border border-emerald-300 rounded-lg py-0.5 px-1.5 bg-white text-emerald-900 tabular-nums focus:ring-1 focus:ring-emerald-500 outline-none"
+                          />
+                        </div>
+                        <label
+                          title="Tick if entered price is inclusive of tax; unticked means exclusive of tax"
+                          class="inline-flex items-center gap-1 cursor-pointer select-none text-[10px] font-bold whitespace-nowrap"
+                          :class="isRowTaxInclusive(row) ? 'text-sky-800' : 'text-gray-500'"
+                        >
+                          <input
+                            type="checkbox"
+                            :checked="isRowTaxInclusive(row)"
+                            @change="row.isTaxInclusive = ($event.target as HTMLInputElement).checked"
+                            class="w-3.5 h-3.5 rounded border-gray-300 text-[#1b3b5f] focus:ring-[#1b3b5f] cursor-pointer"
+                          />
+                          <span>Incl. Tax</span>
+                        </label>
+
+                        <!-- Last Price & Price History (for DB-matched products) -->
+                        <div v-if="getRowProductId(row)" class="flex flex-col items-end gap-1 mt-0.5">
+                          <div
+                            v-if="selectedCustomerId && getRowHistoricalPrice(row)"
+                            class="flex flex-col items-end px-1.5 py-0.5 rounded-md bg-blue-50/90 border border-blue-200/80 text-blue-900 whitespace-nowrap"
+                            :title="`Voucher ${getRowHistoricalPrice(row).voucherNo} (${getRowHistoricalPrice(row).daysAgo}d ago)`"
+                          >
+                            <div class="inline-flex items-center gap-1 text-[9.5px]">
+                              <span class="font-bold tabular-nums">
+                                Last: ₹{{ Number(getRowHistoricalPrice(row).unitPrice || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }) }}
+                              </span>
+                              <span class="text-[8.5px] text-blue-700/80">
+                                ({{ getRowHistoricalPrice(row).daysAgo }}d)
+                              </span>
+                              <button
+                                type="button"
+                                @click.stop="applyQuoteHistoricalPrice(row, getRowHistoricalPrice(row))"
+                                class="px-1 py-0.2 rounded bg-[#1b3b5f] hover:bg-[#132c49] text-white font-bold text-[8.5px] transition cursor-pointer"
+                                title="Apply this last billed rate to Rate column"
+                              >
+                                Apply
+                              </button>
+                            </div>
+                            <div class="text-[8px] text-gray-500 font-medium tabular-nums leading-tight">
+                              Base ₹{{ Number(getRowHistoricalPrice(row).basePrice ?? getRowHistoricalPrice(row).unitPrice ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }) }} + {{ Number(getRowHistoricalPrice(row).taxRate ?? 18) }}% GST
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            @click.stop="openQuotePriceHistory(row)"
+                            class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-gray-200 bg-white hover:bg-gray-100 text-gray-600 hover:text-[#1b3b5f] text-[9.5px] font-bold transition cursor-pointer"
+                            title="View party-wise price history & Busy vouchers"
+                          >
+                            <History class="w-2.5 h-2.5" />
+                            <span>History</span>
+                          </button>
+                        </div>
+                      </div>
                     </td>
 
                     <!-- Total Value -->
-                    <td class="py-2.5 px-3 text-right font-bold text-gray-900">
-                      ₹{{ Math.round(calculateLineTotal(row)).toLocaleString('en-IN') }}
+                    <td class="py-2.5 px-3 text-right font-bold text-gray-900 tabular-nums whitespace-nowrap">
+                      <div>₹{{ formatSlipNumber(getSlipLineTotal(row)) }}</div>
+                      <div v-if="taxMode === 'EXTRA'" class="text-[10px] font-semibold text-gray-500 mt-0.5">
+                        + ₹{{ formatSlipNumber(getRowGstAmount(row)) }} GST
+                      </div>
                     </td>
 
                     <td class="py-2.5 px-2 text-center">
@@ -1293,25 +1413,12 @@
                 <span>GST Mode & Commercial Notes</span>
               </h4>
 
-              <!-- GST Mode Radios -->
+              <!-- Locked Slip Display Format -->
               <div>
-                <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1.5">GST Calculation</label>
-                <div class="grid grid-cols-2 gap-2">
-                  <label
-                    class="p-2.5 rounded-xl border cursor-pointer select-none transition text-center text-xs font-bold"
-                    :class="taxMode === 'EXTRA' ? 'bg-[#1b3b5f]/10 border-[#1b3b5f] text-[#1b3b5f]' : 'border-gray-200 text-gray-600 hover:bg-gray-50'"
-                  >
-                    <input type="radio" v-model="taxMode" value="EXTRA" class="hidden" />
-                    <span>+ GST Extra</span>
-                  </label>
-
-                  <label
-                    class="p-2.5 rounded-xl border cursor-pointer select-none transition text-center text-xs font-bold"
-                    :class="taxMode === 'INCLUSIVE' ? 'bg-[#1b3b5f]/10 border-[#1b3b5f] text-[#1b3b5f]' : 'border-gray-200 text-gray-600 hover:bg-gray-50'"
-                  >
-                    <input type="radio" v-model="taxMode" value="INCLUSIVE" class="hidden" />
-                    <span>GST Inclusive</span>
-                  </label>
+                <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1.5">Slip Display Format</label>
+                <div class="p-2.5 rounded-xl border border-[#1b3b5f]/25 bg-[#1b3b5f]/5 text-[#1b3b5f] text-xs font-bold flex items-center justify-between gap-2">
+                  <span>{{ taxMode === 'INCLUSIVE' ? 'GST Inclusive (Legacy Quote)' : '+ GST Extra (Standard)' }}</span>
+                  <Lock class="w-3.5 h-3.5 text-[#1b3b5f]/70 shrink-0" />
                 </div>
               </div>
 
@@ -1544,8 +1651,18 @@
               <th class="py-2 px-1.5 text-right w-16">MRP (₹)</th>
               <th v-if="showDiscountColumn" class="py-2 px-1 text-center w-11">Disc %</th>
               <th class="py-2 px-1 text-center w-8">UoM</th>
-              <th class="py-2 px-1.5 text-right w-20">Rate (₹)</th>
-              <th class="py-2 px-1.5 text-right w-20">Total (₹)</th>
+              <th class="py-2 px-1.5 text-right w-24 leading-tight">
+                <div>Rate (₹)</div>
+                <div class="text-[8px] font-semibold normal-case tracking-normal text-blue-100/90">
+                  {{ taxMode === 'EXTRA' ? '(Excl. GST)' : '(Incl. GST)' }}
+                </div>
+              </th>
+              <th class="py-2 px-1.5 text-right w-24 leading-tight">
+                <div>Total (₹)</div>
+                <div class="text-[8px] font-semibold normal-case tracking-normal text-blue-100/90">
+                  {{ taxMode === 'EXTRA' ? '(Excl. GST)' : '(Incl. GST)' }}
+                </div>
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 bg-white">
@@ -1560,17 +1677,28 @@
               >
                 {{ item.quantity }}
               </td>
-              <td class="py-2 px-1.5 text-right font-bold text-gray-700 text-[11px] whitespace-nowrap tabular-nums">₹{{ formatSlipNumber(item.mrp) }}</td>
-              <td v-if="showDiscountColumn" class="py-2 px-1 text-center font-bold text-emerald-700 text-[11px] tabular-nums">{{ item.discount ? item.discount + '%' : '-' }}</td>
+              <td class="py-2 px-1.5 text-right font-bold text-gray-700 text-[11px] whitespace-nowrap tabular-nums">₹{{ formatSlipNumber(getSlipMrp(item)) }}</td>
+              <td v-if="showDiscountColumn" class="py-2 px-1 text-center font-bold text-emerald-700 text-[11px] tabular-nums">{{ item.discount ? formatDiscountDisplay(item.discount) + '%' : '-' }}</td>
               <td class="py-2 px-1 text-center font-bold text-gray-700 text-[10px]">{{ item.uom }}</td>
               <td class="py-2 px-1.5 text-right font-black text-[#1b3b5f] text-[11px] whitespace-nowrap tabular-nums">
-                ₹{{ calculateUnitRate(item).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}
+                ₹{{ getSlipUnitRate(item).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}
               </td>
               <td class="py-2 px-1.5 text-right font-black text-gray-950 text-[11px] whitespace-nowrap tabular-nums">
-                ₹{{ formatSlipNumber(calculateLineTotal(item)) }}
+                ₹{{ formatSlipNumber(getSlipLineTotal(item)) }}
               </td>
             </tr>
           </tbody>
+          <tfoot>
+            <tr class="bg-slate-100/90 border-t-2 border-slate-300 text-[11px] font-black text-[#1b3b5f]">
+              <td colspan="4" class="py-2 px-2 text-right uppercase tracking-wider">Total</td>
+              <td class="py-2 px-1 text-center tabular-nums">{{ totalQuantity }}</td>
+              <td class="py-2 px-1.5 text-right whitespace-nowrap tabular-nums text-gray-800">₹{{ formatSlipNumber(totalMrp) }}</td>
+              <td v-if="showDiscountColumn" class="py-2 px-1 text-center text-emerald-700">-</td>
+              <td class="py-2 px-1"></td>
+              <td class="py-2 px-1.5"></td>
+              <td class="py-2 px-1.5 text-right whitespace-nowrap tabular-nums text-gray-950">₹{{ formatSlipNumber(subtotal) }}</td>
+            </tr>
+          </tfoot>
         </table>
 
         <!-- Availability Legend -->
@@ -1831,8 +1959,18 @@
                   <th class="py-2 px-1.5 text-right w-16">MRP (₹)</th>
                   <th v-if="showDiscountColumn" class="py-2 px-1 text-center w-11">Disc %</th>
                   <th class="py-2 px-1 text-center w-8">UoM</th>
-                  <th class="py-2 px-1.5 text-right w-20">Rate (₹)</th>
-                  <th class="py-2 px-1.5 text-right w-20">Total (₹)</th>
+                  <th class="py-2 px-1.5 text-right w-24 leading-tight">
+                    <div>Rate (₹)</div>
+                    <div class="text-[8px] font-semibold normal-case tracking-normal text-blue-100/90">
+                      {{ taxMode === 'EXTRA' ? '(Excl. GST)' : '(Incl. GST)' }}
+                    </div>
+                  </th>
+                  <th class="py-2 px-1.5 text-right w-24 leading-tight">
+                    <div>Total (₹)</div>
+                    <div class="text-[8px] font-semibold normal-case tracking-normal text-blue-100/90">
+                      {{ taxMode === 'EXTRA' ? '(Excl. GST)' : '(Incl. GST)' }}
+                    </div>
+                  </th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100 bg-white">
@@ -1847,17 +1985,28 @@
                   >
                     {{ item.quantity }}
                   </td>
-                  <td class="py-2 px-1.5 text-right font-bold text-gray-700 text-[11px] whitespace-nowrap tabular-nums">₹{{ formatSlipNumber(item.mrp) }}</td>
-                  <td v-if="showDiscountColumn" class="py-2 px-1 text-center font-bold text-emerald-700 text-[11px] tabular-nums">{{ item.discount ? item.discount + '%' : '-' }}</td>
+                  <td class="py-2 px-1.5 text-right font-bold text-gray-700 text-[11px] whitespace-nowrap tabular-nums">₹{{ formatSlipNumber(getSlipMrp(item)) }}</td>
+                  <td v-if="showDiscountColumn" class="py-2 px-1 text-center font-bold text-emerald-700 text-[11px] tabular-nums">{{ item.discount ? formatDiscountDisplay(item.discount) + '%' : '-' }}</td>
                   <td class="py-2 px-1 text-center font-bold text-gray-700 text-[10px]">{{ item.uom }}</td>
                   <td class="py-2 px-1.5 text-right font-black text-[#1b3b5f] text-[11px] whitespace-nowrap tabular-nums">
-                    ₹{{ calculateUnitRate(item).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}
+                    ₹{{ getSlipUnitRate(item).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}
                   </td>
                   <td class="py-2 px-1.5 text-right font-black text-gray-950 text-[11px] whitespace-nowrap tabular-nums">
-                    ₹{{ formatSlipNumber(calculateLineTotal(item)) }}
+                    ₹{{ formatSlipNumber(getSlipLineTotal(item)) }}
                   </td>
                 </tr>
               </tbody>
+              <tfoot v-if="pg.isLast">
+                <tr class="bg-slate-100/90 border-t-2 border-slate-300 text-[11px] font-black text-[#1b3b5f]">
+                  <td colspan="4" class="py-2 px-2 text-right uppercase tracking-wider">Total</td>
+                  <td class="py-2 px-1 text-center tabular-nums">{{ totalQuantity }}</td>
+                  <td class="py-2 px-1.5 text-right whitespace-nowrap tabular-nums text-gray-800">₹{{ formatSlipNumber(totalMrp) }}</td>
+                  <td v-if="showDiscountColumn" class="py-2 px-1 text-center text-emerald-700">-</td>
+                  <td class="py-2 px-1"></td>
+                  <td class="py-2 px-1.5"></td>
+                  <td class="py-2 px-1.5 text-right whitespace-nowrap tabular-nums text-gray-950">₹{{ formatSlipNumber(subtotal) }}</td>
+                </tr>
+              </tfoot>
             </table>
 
             <!-- Summary & Totals (ONLY ON LAST PAGE) -->
@@ -2024,18 +2173,21 @@
           <div class="font-bold flex items-center gap-1.5 mb-1.5">
             <span
               class="w-2 h-2 rounded-full"
-              :class="getItemInventoryStatus(targetOverrideRow).inStock ? 'bg-emerald-500' : 'bg-amber-500'"
+              :class="getSystemStockState(targetOverrideRow) === 'IN_STOCK' ? 'bg-emerald-500' : (getSystemStockState(targetOverrideRow) === 'PARTIAL_STOCK' ? 'bg-blue-600' : 'bg-amber-500')"
             ></span>
             <span>
               System Detected: 
-              {{ getItemInventoryStatus(targetOverrideRow).inStock ? 'IN STOCK (Green)' : 'AGAINST ORDER (Orange)' }}
+              {{ getSystemStockState(targetOverrideRow) === 'IN_STOCK' ? 'IN STOCK (Green)' : (getSystemStockState(targetOverrideRow) === 'PARTIAL_STOCK' ? 'PARTIAL STOCK (Blue)' : 'AGAINST ORDER (Orange)') }}
               <span v-if="targetOverrideRow && !targetOverrideRow.isCustom" class="font-normal opacity-90">
                 ({{ getItemInventoryStatus(targetOverrideRow).stock }} in warehouse)
               </span>
             </span>
           </div>
           <p v-if="!desiredStockState" class="text-gray-700">
-            The system detected this item is <strong>in stock</strong>. Are you sure you want to go against the system and mark it as <strong class="text-amber-800">Against Order (Orange)</strong> with a lead time of 3–4 working days?
+            The system detected this item is <strong>{{ getSystemStockState(targetOverrideRow) === 'PARTIAL_STOCK' ? 'partially in stock' : 'in stock' }}</strong>. Are you sure you want to go against the system and mark it as <strong class="text-amber-800">Against Order (Orange)</strong> with a lead time of 3–4 working days?
+          </p>
+          <p v-else-if="getSystemStockState(targetOverrideRow) === 'PARTIAL_STOCK'" class="text-gray-700">
+            The system detected <strong>partial stock</strong> ({{ getItemInventoryStatus(targetOverrideRow).stock }} in warehouse vs {{ targetOverrideRow.quantity }} requested). Are you sure you want to manually mark it as <strong class="text-emerald-800">In Stock (Green)</strong> as ready to dispatch?
           </p>
           <p v-else class="text-gray-700">
             The system detected this item is <strong>out of stock / against order</strong>. Are you sure you want to go against the system and manually mark it as <strong class="text-emerald-800">In Stock (Green)</strong> as ready to dispatch?
@@ -2078,6 +2230,67 @@
         </div>
       </div>
     </div>
+
+    <!-- Confirm GST % Edit Dialog -->
+    <div
+      v-if="gstEditConfirmOpen && targetGstEditRow"
+      class="fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:inset-0 z-[650] overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+    >
+      <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-md p-6 overflow-hidden animate-in zoom-in-95 duration-150 text-gray-900">
+        <div class="flex items-start gap-3.5 mb-4">
+          <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-sky-50 text-sky-700 border border-sky-200">
+            <AlertCircle class="w-5 h-5" />
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-gray-900">Change GST % Rate?</h3>
+            <p class="text-xs text-gray-500 mt-0.5">Prevent accidental changes to catalog tax slab</p>
+          </div>
+        </div>
+
+        <div class="bg-gray-50 rounded-xl p-3 border border-gray-200/80 mb-4 text-xs space-y-1">
+          <div class="flex justify-between text-gray-500 font-mono text-[11px]">
+            <span>Article: <strong class="text-gray-900 font-black">{{ targetGstEditRow.articleNumber }}</strong></span>
+            <span>Current GST: <strong class="text-sky-800 font-bold">{{ targetGstEditRow.gstRate ?? 18 }}%</strong></span>
+          </div>
+          <div class="font-bold text-gray-900 leading-snug">
+            {{ targetGstEditRow.description }}
+          </div>
+        </div>
+
+        <p class="text-xs text-gray-600 leading-relaxed mb-5">
+          This item's GST rate is prefilled at <strong>{{ targetGstEditRow.gstRate ?? 18 }}%</strong>. Are you sure you want to unlock and modify the tax percentage?
+        </p>
+
+        <div class="flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            @click="gstEditConfirmOpen = false"
+            data-modal-close="true"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-gray-700 hover:bg-gray-100 border border-gray-300 transition cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            @click="confirmEditGst"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#1b3b5f] hover:bg-[#132c49] transition cursor-pointer shadow-xs"
+          >
+            Unlock & Edit
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <PriceHistoryModal
+      v-model="priceHistoryModalOpen"
+      :productId="priceHistoryTarget.productId"
+      :productName="priceHistoryTarget.productName"
+      :productSku="priceHistoryTarget.productSku"
+      :customerId="selectedCustomerId || null"
+      :customerName="customerName"
+      :isTaxInclusive="priceHistoryTarget.isTaxInclusive"
+      @apply-price="onApplyModalPriceHistory"
+    />
 
     <!-- Drawing Canvas Signature Modal -->
     <div
@@ -2406,8 +2619,10 @@ import {
   ChevronLeft,
   Percent,
   Check,
-  IndianRupee
+  IndianRupee,
+  History
 } from 'lucide-vue-next'
+import PriceHistoryModal from '~/components/orders/PriceHistoryModal.vue'
 import CustomSelect from '~/components/ui/CustomSelect.vue'
 import ConfirmDiscardModal from '~/components/ui/ConfirmDiscardModal.vue'
 import { toBlob, toPng, toJpeg } from 'html-to-image'
@@ -2955,6 +3170,7 @@ interface QuoteRow {
   discount: number
   moq?: number
   gstRate?: number
+  isTaxInclusive?: boolean
   stock?: string
   sourceTab?: string
   isCustom?: boolean
@@ -2967,6 +3183,27 @@ const quoteItems = ref<QuoteRow[]>([])
 const stockOverrideModalOpen = ref(false)
 const targetOverrideRow = ref<QuoteRow | null>(null)
 const desiredStockState = ref<boolean>(false)
+
+const gstEditConfirmOpen = ref(false)
+const targetGstEditRow = ref<QuoteRow | null>(null)
+const unlockedGstRows = ref<Set<string>>(new Set())
+
+const isGstRowUnlocked = (row: QuoteRow) => {
+  return unlockedGstRows.value.has(row.id)
+}
+
+const requestEditGst = (row: QuoteRow) => {
+  targetGstEditRow.value = row
+  gstEditConfirmOpen.value = true
+}
+
+const confirmEditGst = () => {
+  if (!targetGstEditRow.value) return
+  const next = new Set(unlockedGstRows.value)
+  next.add(targetGstEditRow.value.id)
+  unlockedGstRows.value = next
+  gstEditConfirmOpen.value = false
+}
 
 const requestToggleStock = (row: QuoteRow) => {
   targetOverrideRow.value = row
@@ -2992,6 +3229,7 @@ const resetStockToSystem = () => {
 // Inventory Map
 interface InventoryItemStatus {
   articleNumber: string
+  productId?: string
   requestedQty: number
   existsInDb: boolean
   stock: number
@@ -3025,6 +3263,7 @@ const checkQuoteInventory = async () => {
         map[key.trim().toUpperCase()] = item
       }
       inventoryMap.value = map
+      await fetchQuoteHistoricalPrices()
     }
   } catch (err) {
     console.warn('Inventory check failed:', err)
@@ -3055,15 +3294,19 @@ const getItemInventoryStatus = (item: QuoteRow): InventoryItemStatus => {
 
 type StockVisualState = 'IN_STOCK' | 'PARTIAL_STOCK' | 'AGAINST_ORDER'
 
-const getItemStockState = (item: QuoteRow): StockVisualState => {
-  if (item.manualStockOverride !== undefined && item.manualStockOverride !== null) {
-    return item.manualStockOverride ? 'IN_STOCK' : 'AGAINST_ORDER'
-  }
+const getSystemStockState = (item: QuoteRow): StockVisualState => {
   const inv = getItemInventoryStatus(item)
   const reqQty = Number(item.quantity) || 1
   if (inv.stock >= reqQty && inv.stock > 0) return 'IN_STOCK'
   if (inv.stock > 0 && inv.stock < reqQty) return 'PARTIAL_STOCK'
   return 'AGAINST_ORDER'
+}
+
+const getItemStockState = (item: QuoteRow): StockVisualState => {
+  if (item.manualStockOverride !== undefined && item.manualStockOverride !== null) {
+    return item.manualStockOverride ? 'IN_STOCK' : 'AGAINST_ORDER'
+  }
+  return getSystemStockState(item)
 }
 
 const getSlipQtyClass = (item: QuoteRow): string => {
@@ -3077,6 +3320,111 @@ const isItemInStock = (item: QuoteRow): boolean => {
   return getItemStockState(item) === 'IN_STOCK'
 }
 
+// ── Last Price & Price History Integration ───────────────────────────────────
+const historicalPricesMap = ref<Record<string, any>>({})
+const priceHistoryModalOpen = ref(false)
+const priceHistoryTarget = ref<{
+  row: QuoteRow | null
+  productId: string | null
+  productName: string
+  productSku: string
+  isTaxInclusive: boolean
+}>({
+  row: null,
+  productId: null,
+  productName: '',
+  productSku: '',
+  isTaxInclusive: false
+})
+
+const getRowProductId = (row: QuoteRow): string | null => {
+  if (row.isCustom) return null
+  return getItemInventoryStatus(row)?.productId || null
+}
+
+const getRowHistoricalPrice = (row: QuoteRow): any | null => {
+  const pId = getRowProductId(row)
+  if (!pId) return null
+  return historicalPricesMap.value[pId] || null
+}
+
+const fetchQuoteHistoricalPrices = async () => {
+  if (!selectedCustomerId.value) return
+  const missingIds = Array.from(
+    new Set(
+      quoteItems.value
+        .map(r => getRowProductId(r))
+        .filter((pId): pId is string => Boolean(pId) && historicalPricesMap.value[pId] === undefined)
+    )
+  )
+  if (missingIds.length === 0) return
+
+  try {
+    const res = await $fetch<any>(`/api/customers/${selectedCustomerId.value}/last-prices`, {
+      method: 'POST',
+      body: { productIds: missingIds }
+    })
+    if (res?.success && res?.prices) {
+      for (const pId of missingIds) {
+        historicalPricesMap.value[pId] = res.prices[pId] || null
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to fetch quotation historical prices:', err)
+  }
+}
+
+watch(selectedCustomerId, () => {
+  historicalPricesMap.value = {}
+  if (selectedCustomerId.value && quoteItems.value.length > 0) {
+    fetchQuoteHistoricalPrices()
+  }
+})
+
+const applyRateToQuoteRow = (row: QuoteRow, targetRate: number, isInc: boolean) => {
+  const rate = Number(targetRate)
+  if (isNaN(rate) || rate < 0) return
+  row.isTaxInclusive = isInc
+  const mrp = Number(row.mrp) || 0
+  if (mrp <= 0 || rate > mrp) {
+    row.mrp = Number(rate.toFixed(2))
+    row.discount = 0
+  } else {
+    const rawDisc = ((mrp - rate) / mrp) * 100
+    row.discount = Math.max(0, Math.min(100, Math.round(rawDisc * 10000) / 10000))
+  }
+  editingNetRate.value = null
+}
+
+const applyQuoteHistoricalPrice = (row: QuoteRow, hp: any) => {
+  if (!hp) return
+  const isInc = hp.isTaxInclusive !== undefined ? Boolean(hp.isTaxInclusive) : true
+  const rate = isInc ? Number(hp.unitPrice || 0) : Number(hp.basePrice ?? hp.unitPrice ?? 0)
+  applyRateToQuoteRow(row, rate, isInc)
+  showSaved(`Applied Last Price ₹${rate.toLocaleString('en-IN', { maximumFractionDigits: 2 })}${isInc ? ' (Incl. Tax)' : ''}`)
+}
+
+const openQuotePriceHistory = (row: QuoteRow) => {
+  const pId = getRowProductId(row)
+  if (!pId) return
+  priceHistoryTarget.value = {
+    row,
+    productId: pId,
+    productName: row.description,
+    productSku: row.articleNumber,
+    isTaxInclusive: isRowTaxInclusive(row)
+  }
+  priceHistoryModalOpen.value = true
+}
+
+const onApplyModalPriceHistory = (data: { rate: number; isTaxInclusive?: boolean; voucherNo?: string }) => {
+  if (!priceHistoryTarget.value.row) return
+  const isInc = data.isTaxInclusive !== undefined ? Boolean(data.isTaxInclusive) : true
+  applyRateToQuoteRow(priceHistoryTarget.value.row, Number(data.rate || 0), isInc)
+  priceHistoryModalOpen.value = false
+  showSaved(`Applied ₹${Number(data.rate || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} from ${data.voucherNo || 'history'}`)
+}
+
 const getStockBadgeLabel = (row: QuoteRow): string => {
   const state = getItemStockState(row)
   if (state === 'IN_STOCK') return 'In Stock'
@@ -3086,11 +3434,15 @@ const getStockBadgeLabel = (row: QuoteRow): string => {
 
 const getStockBadgeTitle = (row: QuoteRow): string => {
   const inv = getItemInventoryStatus(row)
-  const inStock = isItemInStock(row)
+  const state = getItemStockState(row)
   const stockStr = row.isCustom ? 'Custom item' : `${inv.stock} unit${inv.stock === 1 ? '' : 's'} in warehouse`
-  return inStock 
-    ? `In Stock (${stockStr}) • Click to toggle to Against Order`
-    : `Against Order (${stockStr}) • Click to toggle to In Stock`
+  if (state === 'IN_STOCK') {
+    return `In Stock (${stockStr}) • Click to toggle to Against Order`
+  }
+  if (state === 'PARTIAL_STOCK') {
+    return `Partial Stock (${stockStr}) • Click to toggle to In Stock`
+  }
+  return `Against Order (${stockStr}) • Click to toggle to In Stock`
 }
 
 const getSearchItemInventory = (item: SheetProduct): InventoryItemStatus | null => {
@@ -3228,6 +3580,7 @@ const addItemToQuote = (item: SheetProduct) => {
       discount: item.defaultDiscount || 0,
       moq: item.moq || 1,
       gstRate: item.gstRate !== undefined && item.gstRate !== null && !isNaN(Number(item.gstRate)) ? Number(item.gstRate) : 18,
+      isTaxInclusive: taxMode.value === 'INCLUSIVE',
       stock: item.stock || item.flag || '',
       sourceTab: item.sourceTab
     })
@@ -3260,6 +3613,7 @@ const addCustomItem = () => {
     uom: 'PC',
     discount: 0,
     gstRate: 18,
+    isTaxInclusive: taxMode.value === 'INCLUSIVE',
     isCustom: true
   })
 }
@@ -3271,15 +3625,60 @@ const removeQuoteItem = (idx: number) => {
 const clearAllItems = () => {
   if (confirm('Clear all items from this quotation?')) {
     quoteItems.value = []
+  historicalPricesMap.value = {}
+  unlockedGstRows.value = new Set()
+  gstEditConfirmOpen.value = false
   }
 }
 
 // Calculations
+const editingNetRate = ref<{ index: number; value: string } | null>(null)
+
+const formatDiscountDisplay = (val: number | string | undefined | null) => {
+  const num = Number(val || 0)
+  return Number(num.toFixed(2))
+}
+
 const calculateUnitRate = (item: QuoteRow) => {
   const mrp = Number(item.mrp) || 0
   const disc = Number(item.discount) || 0
   const rate = mrp * (1 - disc / 100)
   return isNaN(rate) ? 0 : rate
+}
+
+const getNetRateInputValue = (row: QuoteRow, idx: number) => {
+  if (editingNetRate.value && editingNetRate.value.index === idx) {
+    return editingNetRate.value.value
+  }
+  return calculateUnitRate(row).toFixed(2)
+}
+
+const onNetRateFocus = (row: QuoteRow, idx: number) => {
+  const unit = calculateUnitRate(row)
+  editingNetRate.value = {
+    index: idx,
+    value: unit > 0 ? String(Number(unit.toFixed(2))) : ''
+  }
+}
+
+const onNetRateInput = (row: QuoteRow, idx: number, event: Event) => {
+  const raw = (event.target as HTMLInputElement).value
+  editingNetRate.value = { index: idx, value: raw }
+  const val = parseFloat(raw)
+  if (isNaN(val) || val < 0) return
+
+  const mrp = Number(row.mrp) || 0
+  if (mrp <= 0 || val > mrp) {
+    row.mrp = Number(val.toFixed(2))
+    row.discount = 0
+  } else {
+    const rawDisc = ((mrp - val) / mrp) * 100
+    row.discount = Math.max(0, Math.min(100, Math.round(rawDisc * 10000) / 10000))
+  }
+}
+
+const onNetRateBlur = () => {
+  editingNetRate.value = null
 }
 
 const calculateLineTotal = (item: QuoteRow) => {
@@ -3289,16 +3688,63 @@ const calculateLineTotal = (item: QuoteRow) => {
   return isNaN(lineTotal) ? 0 : lineTotal
 }
 
+const totalQuantity = computed(() => {
+  return quoteItems.value.reduce((acc, it) => {
+    const qty = Number(it.quantity) || 1
+    return acc + qty
+  }, 0)
+})
+
+const isRowTaxInclusive = (item: QuoteRow) => {
+  if (item.isTaxInclusive !== undefined) return Boolean(item.isTaxInclusive)
+  return taxMode.value === 'INCLUSIVE'
+}
+
+const toggleRowTaxInclusive = (row: QuoteRow) => {
+  row.isTaxInclusive = !isRowTaxInclusive(row)
+}
+
+const getTaxMultiplier = (item: QuoteRow) => {
+  const rate = item.gstRate !== undefined && item.gstRate !== null && !isNaN(Number(item.gstRate))
+    ? Number(item.gstRate)
+    : 18
+  return 1 + rate / 100
+}
+
+const getSlipMrp = (item: QuoteRow) => {
+  const mrp = Number(item.mrp) || 0
+  const rowInc = isRowTaxInclusive(item)
+  const slipInc = taxMode.value === 'INCLUSIVE'
+  if (rowInc === slipInc) return mrp
+  const mult = getTaxMultiplier(item)
+  if (mult <= 0) return mrp
+  return slipInc ? mrp * mult : mrp / mult
+}
+
+const getSlipUnitRate = (item: QuoteRow) => {
+  const mrp = getSlipMrp(item)
+  const disc = Number(item.discount) || 0
+  const rate = mrp * (1 - disc / 100)
+  return isNaN(rate) ? 0 : rate
+}
+
+const getSlipLineTotal = (item: QuoteRow) => {
+  const rate = getSlipUnitRate(item)
+  const qty = Number(item.quantity) || 1
+  const lineTotal = rate * (isNaN(qty) ? 1 : qty)
+  return isNaN(lineTotal) ? 0 : lineTotal
+}
+
 const totalMrp = computed(() => {
   return quoteItems.value.reduce((acc, it) => {
-    const mrp = Number(it.mrp) || 0
+    const mrp = getSlipMrp(it)
     const qty = Number(it.quantity) || 1
     return acc + (mrp * qty)
   }, 0)
 })
 
 const subtotal = computed(() => {
-  return quoteItems.value.reduce((acc, it) => acc + calculateLineTotal(it), 0)
+  return quoteItems.value.reduce((acc, it) => acc + getSlipLineTotal(it), 0)
 })
 
 const totalDiscountSaved = computed(() => {
@@ -3320,10 +3766,18 @@ const overallDiscountPercent = computed(() => {
   return isNaN(val) ? '0.0' : val.toFixed(1)
 })
 
+const getRowGstAmount = (item: QuoteRow) => {
+  const lineTotal = getSlipLineTotal(item)
+  const rate = item.gstRate !== undefined && item.gstRate !== null && !isNaN(Number(item.gstRate))
+    ? Number(item.gstRate)
+    : 18
+  return lineTotal * (rate / 100)
+}
+
 const gstAmount = computed(() => {
   if (taxMode.value !== 'EXTRA') return 0
   return quoteItems.value.reduce((acc, it) => {
-    const lineTotal = calculateLineTotal(it)
+    const lineTotal = getSlipLineTotal(it)
     const rate = it.gstRate !== undefined && it.gstRate !== null && !isNaN(Number(it.gstRate))
       ? Number(it.gstRate)
       : 18
@@ -3622,6 +4076,9 @@ const resetForNewQuote = () => {
   quoteNotes.value = ''
   taxMode.value = 'EXTRA'
   quoteItems.value = []
+  historicalPricesMap.value = {}
+  unlockedGstRows.value = new Set()
+  gstEditConfirmOpen.value = false
   signatureDataUrl.value = null
   hasDrawnSignature.value = false
   showDiscountColumn.value = false
@@ -3659,6 +4116,9 @@ const loadQuoteIntoState = (newQuote: any) => {
     const rawNotes = newQuote.quoteNotes || ''
     quoteNotes.value = rawNotes.replace(/(?:^|\n|•\s*)\s*ex[- ]?godown\s+mys(?:ore|uru)[^\n.]*\.?/gi, '').trim()
     taxMode.value = (newQuote.taxMode as any) || 'EXTRA'
+    historicalPricesMap.value = {}
+    unlockedGstRows.value = new Set()
+    gstEditConfirmOpen.value = false
     const rawItems = Array.isArray(newQuote.items) ? newQuote.items : []
     quoteItems.value = rawItems.map((it: any, idx: number) => ({
       id: it.id || `${it.articleNumber || 'ITEM'}-${idx}`,
@@ -3671,6 +4131,7 @@ const loadQuoteIntoState = (newQuote: any) => {
       discount: Number(it.discount) || 0,
       moq: Number(it.moq) || 1,
       gstRate: it.gstRate !== undefined && it.gstRate !== null && !isNaN(Number(it.gstRate)) ? Number(it.gstRate) : 18,
+      isTaxInclusive: it.isTaxInclusive !== undefined ? Boolean(it.isTaxInclusive) : (newQuote.taxMode === 'INCLUSIVE'),
       stock: it.stock || '',
       inStock: it.inStock,
       manualStockOverride: it.manualStockOverride !== undefined ? it.manualStockOverride : (it.inStock !== undefined ? it.inStock : null)

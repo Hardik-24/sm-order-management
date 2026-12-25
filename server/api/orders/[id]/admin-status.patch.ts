@@ -4,6 +4,7 @@ import { syncOrderTripState } from '~~/server/utils/tripSync'
 import { syncOrderHistoricalPrices } from '~~/server/utils/historicalPrice'
 import { sendPushNotification } from '~~/server/utils/firebaseAdmin'
 import { isNotificationEnabled } from '~~/server/utils/notificationSettings'
+import { syncMasterOrderFromBatches } from '~~/server/utils/masterOrderSync'
 import type { OrderStatus, BillingState, PackingState, DeliveryState } from '@prisma/client'
 
 function calculateOverallStatus(billing: string, packing: string, delivery: string): OrderStatus {
@@ -402,6 +403,9 @@ export default defineEventHandler(async (event) => {
       orderId: result.id,
       order: result
     })
+    if (result.parentOrderId) {
+      await syncMasterOrderFromBatches(result.parentOrderId)
+    }
   }
 
   return {

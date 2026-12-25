@@ -6,6 +6,7 @@ import { formatCurrency, formatPriceExact, formatDate } from '~/lib/utils'
 import CustomSelect from '~/components/ui/CustomSelect.vue'
 import SearchCombobox from '~/components/ui/SearchCombobox.vue'
 import ConfirmDiscardModal from '~/components/ui/ConfirmDiscardModal.vue'
+import QuickOrderModernForm from '~/components/orders/QuickOrderModernForm.vue'
 import { useSnackbar } from '~/composables/useSnackbar'
 import { useRealtimeSync } from '~/composables/useRealtimeSync'
 import { useGsapAnimation } from '~/composables/useGsapAnimation'
@@ -110,16 +111,31 @@ const form = ref({
 
 const canCreateOnBehalf = computed(() => ['ADMIN', 'SUPERVISOR'].includes(user.value?.role || ''))
 
-const { data: customers, pending: pendingCustomers } = useAsyncData(
+const { data: customers, pending: pendingCustomers, refresh: refreshCustomers } = useAsyncData(
   'create_order_customers',
   () => fetchWithVersionCache('customers_full', '/api/customers', user.value?.id),
-  { lazy: true }
+  { lazy: true, server: false, default: () => [] }
 )
-const { data: products, pending: pendingProducts } = useAsyncData(
+const { data: products, pending: pendingProducts, refresh: refreshProducts } = useAsyncData(
   'create_order_products',
   () => fetchWithVersionCache('products_all', '/api/products?includeNonTrade=true', user.value?.id),
-  { lazy: true }
+  { lazy: true, server: false, default: () => [] }
 )
+
+onMounted(() => {
+  if ((!customers.value || customers.value.length === 0) && !pendingCustomers.value) {
+    refreshCustomers()
+  }
+  if ((!products.value || products.value.length === 0) && !pendingProducts.value) {
+    refreshProducts()
+  }
+})
+
+const isInitialCatalogLoading = computed(() => {
+  const noCust = !Array.isArray(customers.value) || customers.value.length === 0
+  const noProd = !Array.isArray(products.value) || products.value.length === 0
+  return (pendingCustomers.value && noCust) || (pendingProducts.value && noProd)
+})
 const { data: usersList, execute: fetchUsersList } = useFetch<any[]>('/api/users', {
   immediate: false
 })
@@ -934,6 +950,10 @@ const hasUnsavedChanges = computed(() => {
 })
 
 onBeforeRouteLeave((to, from, next) => {
+  if (uiMode.value === 'modern') {
+    next()
+    return
+  }
   if (isDiscardConfirmed.value || !hasUnsavedChanges.value) {
     next()
     return
@@ -970,6 +990,7 @@ const handleCancelDiscard = () => {
 }
 
 const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+  if (uiMode.value === 'modern') return
   if (hasUnsavedChanges.value && !isDiscardConfirmed.value) {
     e.preventDefault()
     e.returnValue = ''
@@ -987,7 +1008,36 @@ onUnmounted(() => {
 
 <template>
   <div class="max-w-4xl mx-auto space-y-3.5 sm:space-y-6 md:space-y-8 pb-32 sm:pb-12">
-    <!-- Mobile Top Header (100% Mockup Screen 1 Match) -->
+    <!-- Top UI Mode Bar (Above Headers & Form) -->
+    <div class="flex items-center justify-end">
+      <div class="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs font-bold shadow-2xs select-none">
+        <button
+          type="button"
+          @click="setUiMode('modern')"
+          class="px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer"
+          :class="uiMode === 'modern' ? 'bg-[#1b3b5f] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+          title="Modern View (Comboboxes + Item sheet)"
+        >
+          <Zap class="w-3.5 h-3.5" :class="uiMode === 'modern' ? 'text-amber-300 fill-amber-300' : 'text-slate-400'" />
+          <span>Modern UI</span>
+        </button>
+        <button
+          type="button"
+          @click="setUiMode('classic')"
+          class="px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer"
+          :class="uiMode === 'classic' ? 'bg-[#1b3b5f] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+          title="Classic View (Traditional inline rows)"
+        >
+          <LayoutList class="w-3.5 h-3.5" :class="uiMode === 'classic' ? 'text-white' : 'text-slate-400'" />
+          <span>Classic UI</span>
+        </button>
+      </div>
+    </div>
+
+    <QuickOrderModernForm v-if="uiMode === 'modern'" />
+
+    <template v-else>
+    <!-- Mobile Top Header -->
     <div class="sm:hidden flex items-center justify-between bg-white p-3 rounded-2xl border border-slate-200/90 shadow-2xs gap-2">
       <div class="flex items-center gap-2 min-w-0">
         <button
@@ -1001,45 +1051,19 @@ onUnmounted(() => {
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <h1 class="text-sm font-black text-slate-900 leading-tight">Create Order</h1>
-            <span v-if="uiMode === 'classic'" class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-600 font-mono">#Draft</span>
+            <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-600 font-mono">#Draft</span>
           </div>
           <p class="text-[10px] text-slate-400 truncate">Customer, items & delivery</p>
         </div>
       </div>
 
-      <div class="flex items-center gap-1.5 shrink-0">
-        <!-- UI Mode Toggle: Modern vs Classic -->
-        <div class="inline-flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200/90 text-[10px] font-bold select-none">
-          <button
-            type="button"
-            @click="setUiMode('modern')"
-            class="px-2 py-1 rounded-lg flex items-center gap-1 transition-all cursor-pointer"
-            :class="uiMode === 'modern' ? 'bg-[#1b3b5f] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'"
-            title="Modern View (Comboboxes + Item sheet)"
-          >
-            <Zap class="w-3 h-3" :class="uiMode === 'modern' ? 'text-amber-300 fill-amber-300' : 'text-slate-400'" />
-            <span>Modern</span>
-          </button>
-          <button
-            type="button"
-            @click="setUiMode('classic')"
-            class="px-2 py-1 rounded-lg flex items-center gap-1 transition-all cursor-pointer"
-            :class="uiMode === 'classic' ? 'bg-[#1b3b5f] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'"
-            title="Classic View (Traditional inline rows)"
-          >
-            <LayoutList class="w-3 h-3" :class="uiMode === 'classic' ? 'text-white' : 'text-slate-400'" />
-            <span>Classic</span>
-          </button>
-        </div>
-
-        <label class="flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold border cursor-pointer select-none transition-all shadow-2xs shrink-0"
-          :class="form.isUrgent ? 'bg-rose-50 border-rose-300 text-rose-700' : 'bg-slate-50 border-slate-200 text-slate-600'"
-        >
-          <input type="checkbox" v-model="form.isUrgent" class="sr-only" />
-          <Zap class="w-3 h-3" :class="form.isUrgent ? 'text-rose-600 fill-rose-600' : 'text-slate-400'" />
-          <span>Urgent</span>
-        </label>
-      </div>
+      <label class="flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-pointer select-none transition-all shadow-2xs shrink-0"
+        :class="form.isUrgent ? 'bg-rose-50 border-rose-300 text-rose-700' : 'bg-slate-50 border-slate-200 text-slate-600'"
+      >
+        <input type="checkbox" v-model="form.isUrgent" class="sr-only" />
+        <Zap class="w-3 h-3" :class="form.isUrgent ? 'text-rose-600 fill-rose-600' : 'text-slate-400'" />
+        <span>Urgent</span>
+      </label>
     </div>
 
     <!-- Desktop Header -->
@@ -1047,36 +1071,12 @@ onUnmounted(() => {
       <div>
         <h1 class="text-2xl font-bold text-gray-900 tracking-tight flex items-center gap-2">
           <span>Create New Order</span>
-          <span v-if="uiMode === 'classic'" class="text-xs px-2.5 py-0.5 rounded-full font-bold bg-[#1b3b5f]/10 text-[#1b3b5f]">Draft</span>
+          <span class="text-xs px-2.5 py-0.5 rounded-full font-bold bg-[#1b3b5f]/10 text-[#1b3b5f]">Draft</span>
         </h1>
         <p class="text-xs text-gray-500 mt-1">Capture customer requirements, choose delivery destinations, and specify rates.</p>
       </div>
       
       <div class="flex items-center gap-3">
-        <!-- UI Mode Toggle: Modern vs Classic -->
-        <div class="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs font-bold shadow-2xs select-none">
-          <button
-            type="button"
-            @click="setUiMode('modern')"
-            class="px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer"
-            :class="uiMode === 'modern' ? 'bg-[#1b3b5f] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'"
-            title="Modern View (Comboboxes + Item sheet)"
-          >
-            <Zap class="w-3.5 h-3.5" :class="uiMode === 'modern' ? 'text-amber-300 fill-amber-300' : 'text-slate-400'" />
-            <span>Modern UI</span>
-          </button>
-          <button
-            type="button"
-            @click="setUiMode('classic')"
-            class="px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer"
-            :class="uiMode === 'classic' ? 'bg-[#1b3b5f] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'"
-            title="Classic View (Traditional inline rows)"
-          >
-            <LayoutList class="w-3.5 h-3.5" :class="uiMode === 'classic' ? 'text-white' : 'text-slate-400'" />
-            <span>Classic UI</span>
-          </button>
-        </div>
-
         <!-- Urgent Order Toggle Header -->
         <label class="flex items-center gap-2.5 sm:gap-3 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl border cursor-pointer select-none transition-all shadow-xs self-start sm:self-auto shrink-0"
           :class="form.isUrgent ? 'bg-rose-50 border-rose-300 text-rose-700 shadow-rose-100' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'"
@@ -1090,121 +1090,26 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <form @submit.prevent="submitOrder" class="space-y-3.5 sm:space-y-6">
+    <div v-if="isInitialCatalogLoading" class="bg-white rounded-2xl border border-slate-200/90 p-10 flex flex-col items-center justify-center min-h-[45vh] text-center space-y-3 shadow-2xs">
+      <div class="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200/70 flex items-center justify-center">
+        <Loader2 class="w-6 h-6 animate-spin text-[#1b3b5f]" />
+      </div>
+      <div>
+        <div class="text-sm font-bold text-slate-900">Loading customers & products...</div>
+        <div class="text-xs text-slate-500 mt-0.5">Please wait a moment before searching</div>
+      </div>
+    </div>
+
+    <form v-else @submit.prevent="submitOrder" class="space-y-3.5 sm:space-y-6">
       
       <!-- ── Section 1: Customer Profile & Order Info ────────────────────── -->
-      
-      <!-- Mode A1: Collapsed Customer Summary Card (When customer IS selected in Modern mode) -->
-      <div 
-        v-if="uiMode === 'modern' && isLogisticsCollapsed && (selectedCustomer || (isCustomCustomer && customCustomer.name.trim()))"
-        @click="isLogisticsCollapsed = false"
-        class="bg-gradient-to-r from-slate-50 via-white to-blue-50/30 rounded-2xl p-3 sm:p-4 border border-slate-200/90 shadow-2xs hover:shadow-xs hover:border-[#1b3b5f]/30 transition-all select-none cursor-pointer"
-      >
-        <div class="flex items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-            <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#1b3b5f] text-white flex items-center justify-center font-black text-xs sm:text-sm shadow-xs shrink-0 tracking-wider">
-              {{ isCustomCustomer ? getCustomerInitials(customCustomer.name) : getCustomerInitials(selectedCustomer.name) }}
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <h3 class="text-xs sm:text-sm font-black text-slate-900 leading-snug break-words">
-                  {{ isCustomCustomer ? customCustomer.name : selectedCustomer.name }}
-                  <span v-if="!isCustomCustomer && selectedCustomer.company && selectedCustomer.company.trim().toLowerCase() !== selectedCustomer.name.trim().toLowerCase()" class="text-slate-500 font-semibold text-[11px] block sm:inline sm:ml-1">
-                    ({{ selectedCustomer.company }})
-                  </span>
-                </h3>
-                <span 
-                  v-if="!isCustomCustomer"
-                  class="px-1.5 py-0.2 rounded font-extrabold text-[9px] uppercase tracking-wider border shadow-2xs"
-                  :class="getPrivilegeBadgeStyle(selectedCustomer.privilegeTier || 'BRONZE')"
-                >
-                  {{ selectedCustomer.privilegeTier || 'BRONZE' }}
-                </span>
-                <span 
-                  v-else 
-                  class="px-1.5 py-0.2 rounded font-extrabold text-[9px] uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs"
-                >
-                  Not in Busy
-                </span>
-                <span v-if="!isCustomCustomer && selectedCustomer.isPriorityClient" class="px-1.5 py-0.2 rounded font-extrabold text-[9px] uppercase tracking-wider bg-amber-500 text-white shadow-2xs">
-                  Priority
-                </span>
-              </div>
-              <p class="text-[10px] sm:text-xs text-slate-500 leading-normal mt-0.5 break-words">
-                <span v-if="!isCustomCustomer && selectedCustomer.city">{{ selectedCustomer.city }}</span>
-                <span v-else-if="isCustomCustomer && customCustomer.city">{{ customCustomer.city }}</span>
-                <span v-if="(!isCustomCustomer && selectedCustomer.city) || (isCustomCustomer && customCustomer.city)"> • </span>
-                <span class="font-medium text-slate-700">
-                  {{ form.vehicleMode === 'OUR_FLEET' ? 'Fleet Delivery' : (form.vehicleMode === 'PARTY_VEHICLE' ? 'Party Vehicle' : 'Third Party') }}
-                </span>
-                <span> • </span>
-                <span>{{ form.paymentTerms || '30 Days Credit' }}</span>
-              </p>
-            </div>
-          </div>
-
-          <button 
-            type="button" 
-            @click="isLogisticsCollapsed = false" 
-            class="text-[10px] sm:text-[11px] font-bold text-[#1b3b5f] bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs hover:bg-slate-50 transition-all cursor-pointer flex items-center gap-1 shrink-0"
-          >
-            <span>Edit</span>
-            <ChevronDown class="w-3.5 h-3.5 text-[#1b3b5f]" />
-          </button>
-        </div>
-      </div>
-
-      <!-- Mode A2: Collapsed Placeholder Card (When NO customer selected yet in Modern mode) -->
-      <div 
-        v-else-if="uiMode === 'modern' && isLogisticsCollapsed"
-        @click="isLogisticsCollapsed = false"
-        class="bg-white hover:bg-slate-50/80 rounded-2xl p-3 sm:p-4 border-2 border-dashed border-slate-300 hover:border-[#1b3b5f]/50 shadow-2xs hover:shadow-xs transition-all select-none cursor-pointer group"
-      >
-        <div class="flex items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-[#1b3b5f] flex items-center justify-center border border-blue-100 transition-colors shrink-0">
-              <UserPlus class="w-4 h-4 sm:w-5 sm:h-5 text-[#1b3b5f]" />
-            </div>
-            <div class="min-w-0">
-              <h3 class="text-xs sm:text-sm font-bold text-slate-900 leading-tight flex items-center gap-1.5">
-                <span>Select Customer *</span>
-                <span class="text-[9px] font-extrabold text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">Required</span>
-              </h3>
-              <p class="text-[10px] sm:text-xs text-slate-400 mt-0.5 truncate">
-                Tap to choose party, delivery destination & transport
-              </p>
-            </div>
-          </div>
-
-          <button 
-            type="button" 
-            @click.stop="isLogisticsCollapsed = false" 
-            class="text-[10px] sm:text-[11px] font-bold text-white bg-[#1b3b5f] hover:bg-[#132c49] px-3 py-1.5 rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1 shrink-0 active:scale-95"
-          >
-            <Plus class="w-3.5 h-3.5" />
-            <span>Select</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Mode B: Expanded Customer & Logistics Form (When not collapsed) -->
-      <div 
-        v-else 
+      <div
         class="bg-white p-4 sm:p-6 rounded-2xl border border-gray-200 shadow-sm space-y-4 animate-in fade-in duration-150"
       >
         <div class="border-b border-gray-100 pb-2 mb-4 flex items-center justify-between">
           <h3 class="text-sm font-bold text-gray-900 uppercase tracking-wider">
             Customer & Delivery Details
           </h3>
-          <button 
-            v-if="uiMode === 'modern'"
-            type="button" 
-            @click="isLogisticsCollapsed = true" 
-            class="text-xs font-bold text-[#1b3b5f] bg-blue-50 hover:bg-blue-100 px-3 py-1 rounded-lg border border-blue-200 flex items-center gap-1 transition-colors cursor-pointer"
-          >
-            <span>Done</span>
-            <ChevronUp class="w-3.5 h-3.5" />
-          </button>
         </div>
         
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
@@ -1648,10 +1553,8 @@ onUnmounted(() => {
             <h3 class="text-xs sm:text-sm font-black text-slate-900 uppercase tracking-wider">
               Order Items <span v-if="form.items.length">({{ form.items.length }})</span>
             </h3>
-            <span v-if="uiMode === 'modern'" class="text-[10px] text-slate-400 font-medium hidden sm:inline">• Tap item to edit</span>
           </div>
-          <span v-if="uiMode === 'modern'" class="text-[10px] font-medium text-slate-400">Tap item to edit</span>
-          <div v-else class="flex items-center gap-2">
+          <div class="flex items-center gap-2">
             <button type="button" @click="addItem(false)" class="text-xs font-bold text-[#1b3b5f] flex items-center gap-1 hover:underline cursor-pointer">
               <Plus class="w-3.5 h-3.5" /> Add Product
             </button>
@@ -1661,194 +1564,8 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- Mode A: Modern Item Summary Cards -->
-        <template v-if="uiMode === 'modern'">
-          <div ref="itemsContainerRef" class="space-y-2.5">
-            <!-- Items Summary Cards List (100% Mockup Match) -->
-            <div 
-              v-for="(item, idx) in form.items" 
-              :key="idx" 
-              @click="openEditItemModal(idx)"
-              class="group bg-white hover:bg-slate-50/80 p-3 sm:p-3.5 rounded-2xl border border-slate-200/90 hover:border-[#1b3b5f]/40 shadow-2xs hover:shadow-xs transition-all cursor-pointer relative select-none"
-            >
-              <!-- Line 1: Item # + Name + Badges + Trash button -->
-              <div class="flex items-start justify-between gap-2 mb-1.5">
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="text-[11px] font-mono font-bold text-slate-400 bg-slate-100 px-1.5 py-0.2 rounded">
-                      #{{ idx + 1 }}
-                    </span>
-                    <h4 class="text-xs sm:text-sm font-black text-slate-900 leading-tight">
-                      {{ item.isCustom ? item.customProductName : (getSelectedProduct(item.productId)?.name || 'Product #' + (idx + 1)) }}
-                    </h4>
-                    <span v-if="!item.isCustom && getSelectedProduct(item.productId)?.sku && getSelectedProduct(item.productId)?.sku !== getSelectedProduct(item.productId)?.name" class="text-[10px] font-mono text-gray-400">
-                      ({{ getSelectedProduct(item.productId)?.sku }})
-                    </span>
-                  </div>
-
-                  <!-- Badges Row -->
-                  <div class="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                    <!-- Live Stock badge for catalog item (hidden for Services) -->
-                    <span 
-                      v-if="!item.isCustom && getSelectedProduct(item.productId) && !isServiceProduct(getSelectedProduct(item.productId))"
-                      class="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-md border"
-                      :class="[
-                        Number(getSelectedProduct(item.productId)?.stock ?? 0) <= 0 
-                          ? 'bg-rose-50 text-rose-700 border-rose-200' 
-                          : Number(getSelectedProduct(item.productId)?.stock ?? 0) < 10 
-                            ? 'bg-amber-50 text-amber-700 border-amber-200' 
-                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      ]"
-                    >
-                      <span 
-                        class="w-1.5 h-1.5 rounded-full"
-                        :class="[
-                          Number(getSelectedProduct(item.productId)?.stock ?? 0) <= 0 
-                            ? 'bg-rose-500' 
-                            : Number(getSelectedProduct(item.productId)?.stock ?? 0) < 10 
-                              ? 'bg-amber-500' 
-                              : 'bg-emerald-500'
-                        ]"
-                      ></span>
-                      <span>In Stock ({{ getSelectedProduct(item.productId)?.stock ?? 0 }})</span>
-                    </span>
-
-                    <!-- Not in Busy badge -->
-                    <span 
-                      v-if="item.isCustom || getSelectedProduct(item.productId)?.isBusySynced === false"
-                      class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded border border-amber-300 shadow-2xs"
-                    >
-                      <AlertCircle class="w-2.5 h-2.5 text-amber-700 shrink-0" />
-                      Not in Busy
-                    </span>
-
-                    <!-- UoM badge -->
-                    <span v-if="!item.isCustom && getSelectedProduct(item.productId)?.unit" class="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] sm:text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 uppercase tracking-wide">
-                      {{ getSelectedProduct(item.productId)?.unit }}
-                    </span>
-
-                    <!-- Category -->
-                    <span v-if="!item.isCustom && getSelectedProduct(item.productId)?.category?.name" class="hidden sm:inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-medium bg-gray-100 text-gray-600 border border-gray-200">
-                      {{ getSelectedProduct(item.productId)?.category?.name }}
-                    </span>
-                  </div>
-                </div>
-
-                <!-- Trash button (stops propagation so modal doesn't open) -->
-                <button 
-                  type="button" 
-                  @click.stop="removeItem(idx)" 
-                  class="text-slate-300 hover:text-rose-500 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
-                  title="Remove Item"
-                >
-                  <Trash2 class="w-4 h-4" />
-                </button>
-              </div>
-
-              <!-- Line 2: Pricing Math & Line Total (100% Mockup Match) -->
-              <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-                <div class="text-slate-600 text-[11px] font-semibold flex items-center gap-1.5 flex-wrap">
-                  <span class="font-bold text-slate-900">{{ item.quantity }} {{ !item.isCustom && getSelectedProduct(item.productId)?.unit ? getSelectedProduct(item.productId)?.unit : 'units' }}</span>
-                  <span>×</span>
-                  <span class="font-bold text-slate-900">{{ formatCurrency(item.unitPrice) }}</span>
-                  <span v-if="item.isTaxInclusive" class="text-[9px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
-                    INCL
-                  </span>
-                  <span v-else class="text-[9px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200">
-                    +{{ item.taxRate }}% Tax
-                  </span>
-                </div>
-
-                <div class="text-right">
-                  <div class="font-black text-slate-900 text-xs sm:text-sm">
-                    {{ formatCurrency(calculateItemTotals(item).total) }}
-                  </div>
-                  <div class="text-[9px] text-slate-400">
-                    {{ item.isTaxInclusive ? 'GST incl.' : `+${formatCurrency(calculateItemTotals(item).taxAmount)} GST` }}
-                  </div>
-                </div>
-              </div>
-
-              <!-- Line 3: Item Note (if any) -->
-              <div v-if="item.itemNotes?.trim()" class="mt-2 pt-1.5 border-t border-dashed border-gray-100 text-[11px] text-gray-500 flex items-center gap-1.5">
-                <span class="font-bold text-gray-600 shrink-0">Note:</span>
-                <span class="truncate italic text-gray-700">{{ item.itemNotes }}</span>
-              </div>
-            </div>
-
-            <!-- Empty State Box -->
-            <div 
-              v-if="!form.items.length" 
-              class="my-3 px-4 py-8 sm:py-10 bg-slate-50/70 rounded-2xl border-2 border-dashed border-slate-200 flex flex-col items-center justify-center text-center transition-all"
-            >
-              <div class="w-12 h-12 rounded-2xl bg-white border border-slate-200/80 shadow-2xs flex items-center justify-center text-slate-400 mb-3">
-                <PackageSearch class="w-6 h-6 text-[#1b3b5f]/70" />
-              </div>
-              <p class="text-sm font-bold text-gray-800">No products added yet</p>
-              <p class="text-xs text-gray-500 mt-1 max-w-xs">
-                Tap below to search catalog or add custom items to your order.
-              </p>
-              <div class="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 justify-center w-full sm:w-auto">
-                <button
-                  type="button"
-                  @click="openAddItemModal(false)"
-                  class="w-full sm:w-auto px-4 py-2 bg-[#1b3b5f] hover:bg-[#132c49] text-white rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95"
-                >
-                  <Plus class="w-3.5 h-3.5" />
-                  <span>Add Product</span>
-                </button>
-                <button
-                  type="button"
-                  @click="openAddItemModal(false, true)"
-                  class="w-full sm:w-auto px-4 py-2 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95"
-                >
-                  <Plus class="w-3.5 h-3.5 text-sky-700" />
-                  <span>Add Service</span>
-                </button>
-                <button
-                  type="button"
-                  @click="openAddItemModal(true)"
-                  class="w-full sm:w-auto px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95"
-                >
-                  <Plus class="w-3.5 h-3.5 text-amber-700" />
-                  <span>Add Custom Item (Not in Busy)</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Add Item Buttons directly below items in Modern Mode (One in each line on mobile) -->
-          <div v-if="form.items.length > 0" class="pt-2 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
-            <button
-              type="button"
-              @click="openAddItemModal(false)"
-              class="w-full sm:flex-1 py-2.5 bg-[#1b3b5f] hover:bg-[#132c49] text-white text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
-            >
-              <Plus class="w-3.5 h-3.5" />
-              <span>Add Product</span>
-            </button>
-            <button
-              type="button"
-              @click="openAddItemModal(false, true)"
-              class="w-full sm:w-auto py-2.5 px-4 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
-            >
-              <Plus class="w-3.5 h-3.5 text-sky-700" />
-              <span>Add Service</span>
-            </button>
-            <button
-              type="button"
-              @click="openAddItemModal(true)"
-              class="w-full sm:w-auto py-2.5 px-4 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95"
-            >
-              <Plus class="w-3.5 h-3.5 text-amber-700" />
-              <span>Add Custom Item (Not in Busy)</span>
-            </button>
-          </div>
-        </template>
-
-        <!-- Mode B: Classic Inline Items Layout (Traditional full inline rows) -->
-        <template v-else>
-          <div ref="itemsContainerRef" class="space-y-4">
+        <!-- Classic Inline Items Layout (Traditional full inline rows) -->
+        <div ref="itemsContainerRef" class="space-y-4">
             <div 
               v-for="(item, idx) in form.items" 
               :key="idx" 
@@ -2199,12 +1916,10 @@ onUnmounted(() => {
               <span>Add Custom Item (Not in Busy)</span>
             </button>
           </div>
-        </template>
 
         <!-- Order Totals & Tax Summary -->
-        <div 
+        <div
           class="flex flex-col sm:flex-row justify-between items-start sm:items-end pt-5 border-t border-gray-200 mt-6 gap-4"
-          :class="uiMode === 'classic' ? 'flex' : 'hidden sm:flex'"
         >
           <div class="text-xs text-gray-500 space-y-1">
             <p class="flex items-center gap-1.5 font-medium">
@@ -2236,10 +1951,9 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- Actions: Visible on Desktop, and also on Mobile in Classic Mode -->
-      <div 
-        class="justify-end gap-3 pt-4"
-        :class="uiMode === 'classic' ? 'flex flex-col sm:flex-row' : 'hidden sm:flex'"
+      <!-- Actions -->
+      <div
+        class="flex flex-col sm:flex-row justify-end gap-3 pt-4"
       >
         <button
           type="button"
@@ -2254,33 +1968,6 @@ onUnmounted(() => {
       </div>
 
     </form>
-
-    <!-- ── Mobile Sticky Bottom Bar (Total & Submit - Only in Modern Mode) ── -->
-    <div 
-      v-if="uiMode === 'modern' && form.items.length > 0" 
-      class="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:hidden bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 py-2.5 shadow-lg flex items-center justify-between z-[200] transition-all"
-    >
-      <div class="min-w-0 pr-2">
-        <div class="text-[10px] font-semibold text-slate-400">
-          Total ({{ form.items.length }} {{ form.items.length === 1 ? 'item' : 'items' }})
-        </div>
-        <div class="text-base font-black text-[#1b3b5f] leading-none">
-          {{ formatCurrency(orderSummary.grandTotal) }}
-        </div>
-        <div class="text-[9px] text-slate-500 mt-0.5">
-          Taxable {{ formatCurrency(orderSummary.subtotal) }} • GST {{ formatCurrency(orderSummary.totalTax) }}
-        </div>
-      </div>
-      <button 
-        type="button" 
-        @click="submitOrder" 
-        :disabled="isSubmitting"
-        class="px-5 py-2.5 bg-[#1b3b5f] hover:bg-[#132c49] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-black rounded-xl shadow-md flex items-center gap-1.5 transition-all active:scale-95 shrink-0 cursor-pointer"
-      >
-        <span>{{ isSubmitting ? 'Submitting...' : 'Submit Order' }}</span>
-        <ChevronRight class="w-3.5 h-3.5" />
-      </button>
-    </div>
 
     <!-- ── Add / Edit Item Bottom Sheet Modal ────────────────────────────── -->
     <Teleport to="body">
@@ -2803,5 +2490,6 @@ onUnmounted(() => {
       @confirm="handleConfirmDiscard"
       @cancel="handleCancelDiscard"
     />
+    </template>
   </div>
 </template>

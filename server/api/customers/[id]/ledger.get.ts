@@ -1,6 +1,7 @@
 import { defineEventHandler, createError, getQuery, getRouterParam } from 'h3'
 import { requireActionPermission } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
+import { getRestrictedAdminCustomers } from '~~/server/utils/adminCustomers'
 
 export interface LedgerTransaction {
   date: string
@@ -27,6 +28,11 @@ export default defineEventHandler(async (event) => {
   const customerId = getRouterParam(event, 'id') || event.context.params?.id
   if (!customerId) {
     throw createError({ statusCode: 400, message: 'Missing customer ID' })
+  }
+
+  const restricted = await getRestrictedAdminCustomers(event)
+  if (restricted && restricted.ids.includes(customerId)) {
+    throw createError({ statusCode: 403, message: 'You do not have permission to view this Admin-managed customer ledger.' })
   }
 
   // 2. Fetch Customer from DB (Only query valid schema fields)

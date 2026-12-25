@@ -1,6 +1,7 @@
 import { requireRole, getUserFromEvent } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
 import { broadcastRealtimeEvent } from '~~/server/utils/realtimeBroadcast'
+import { syncMasterOrderFromBatches } from '~~/server/utils/masterOrderSync'
 
 export default defineEventHandler(async (event) => {
   const user = await getUserFromEvent(event)
@@ -78,6 +79,10 @@ export default defineEventHandler(async (event) => {
     orderNumber: order.orderNumber,
     source: 'delivery-acknowledgement'
   })
+
+  if (order.parentOrderId) {
+    await syncMasterOrderFromBatches(order.parentOrderId)
+  }
 
   return {
     success: true,

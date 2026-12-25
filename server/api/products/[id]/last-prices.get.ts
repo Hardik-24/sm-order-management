@@ -1,5 +1,6 @@
 import { requireAuth } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
+import { getRestrictedAdminCustomers } from '~~/server/utils/adminCustomers'
 
 export default defineEventHandler(async (event) => {
   requireAuth(event)
@@ -12,6 +13,10 @@ export default defineEventHandler(async (event) => {
   const query = getQuery(event)
   const limit = Math.min(parseInt(query.limit as string) || 100, 300)
   const customerId = (query.customerId as string | undefined)?.trim() || undefined
+  const restricted = await getRestrictedAdminCustomers(event)
+  if (restricted && customerId && restricted.ids.includes(customerId)) {
+    throw createError({ statusCode: 403, message: 'You do not have permission to view this Admin-managed customer.' })
+  }
 
   // 1. Fetch product basic info
   const product = await prisma.product.findUnique({
@@ -48,7 +53,11 @@ export default defineEventHandler(async (event) => {
 
   // 2. Query party-wise latest billed prices from HistoricalPrice (strictly BUSY vouchers, excluding OMS)
   const historicalPrices = await prisma.historicalPrice.findMany({
-    where: { productId, source: { not: 'OMS' } },
+    where: {
+      productId,
+      source: { not: 'OMS' },
+      ...(restricted && restricted.ids.length > 0 ? { customerId: { notIn: restricted.ids } } : {})
+    },
     take: limit,
     orderBy: { voucherDate: 'desc' },
     include: {
@@ -96,19 +105,26 @@ export default defineEventHandler(async (event) => {
       ORDER BY v."voucherDate" DESC
       LIMIT ${limit};
     `
-    allVouchers = (rawVouchers || []).map((r) => ({
-      voucherNo: r.voucherNo,
-      voucherDate: r.voucherDate,
-      customerName: r.customerName,
-      customerCode: r.customerCode,
-      qty: Number(r.qty),
-      rate: Number(r.rate),
-      amount: Number(r.amount),
-      taxRate: Number(r.taxRate ?? 18),
-      taxableAmount: Number(r.taxableAmount ?? 0),
-      taxAmount: Number(r.taxAmount ?? 0),
-      isTaxInclusive: Boolean(r.isTaxInclusive)
-    }))
+    allVouchers = (rawVouchers || [])
+      .map((r) => ({
+        voucherNo: r.voucherNo,
+        voucherDate: r.voucherDate,
+        customerName: r.customerName,
+        customerCode: r.customerCode,
+        qty: Number(r.qty),
+        rate: Number(r.rate),
+        amount: Number(r.amount),
+        taxRate: Number(r.taxRate ?? 18),
+        taxableAmount: Number(r.taxableAmount ?? 0),
+        taxAmount: Number(r.taxAmount ?? 0),
+        isTaxInclusive: Boolean(r.isTaxInclusive)
+      }))
+      .filter((v) => {
+        if (!restricted) return true
+        const codeMatch = v.customerCode && restricted.codesLower.has(v.customerCode.trim().toLowerCase())
+        const nameMatch = v.customerName && restricted.namesLower.has(v.customerName.trim().toLowerCase())
+        return !codeMatch && !nameMatch
+      })
   } catch (err) {
     console.error('Error fetching raw busy vouchers for product:', err)
   }

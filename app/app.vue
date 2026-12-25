@@ -1,6 +1,7 @@
 <template>
   <NuxtLoadingIndicator color="#1b3b5f" :height="3" />
   <NetworkStatusBanner />
+  <MaintenanceOverlay />
   <Snackbar />
   <NuxtLayout>
     <NuxtPage />
@@ -9,17 +10,31 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, onUnmounted } from 'vue'
 import { SpeedInsights } from '@vercel/speed-insights/vue'
 import Snackbar from '~/components/ui/Snackbar.vue'
 import NetworkStatusBanner from '~/components/ui/NetworkStatusBanner.vue'
+import MaintenanceOverlay from '~/components/ui/MaintenanceOverlay.vue'
 import { useNetworkDiagnostics } from '~/composables/useNetworkDiagnostics'
 
 const { initGlobalListeners, reportRequestStart, reportRequestEnd } = useNetworkDiagnostics()
+const { fetchMaintenanceState, applyMaintenanceState } = useMaintenanceMode()
+const { onOrderSync } = useRealtimeSync()
+let unsubscribeMaintenanceSync: (() => void) | null = null
 
 onMounted(() => {
   // Initialize global online/offline and reachability listeners
   initGlobalListeners()
+
+  // Initialize and subscribe to live Maintenance Mode updates
+  fetchMaintenanceState()
+  unsubscribeMaintenanceSync = onOrderSync((event) => {
+    if (event?.type === 'MAINTENANCE_CHANGE' || event?.event === 'MAINTENANCE_CHANGE') {
+      applyMaintenanceState(Boolean(event.enabled), event.message)
+    } else if (event?.type === 'WAKEUP_SYNC') {
+      fetchMaintenanceState()
+    }
+  })
 
   const nuxtApp = useNuxtApp()
   nuxtApp.hook('page:start', () => reportRequestStart())
@@ -39,5 +54,12 @@ onMounted(() => {
       }, 700)
     }
   }, true)
+})
+
+onUnmounted(() => {
+  if (unsubscribeMaintenanceSync) {
+    unsubscribeMaintenanceSync()
+    unsubscribeMaintenanceSync = null
+  }
 })
 </script>

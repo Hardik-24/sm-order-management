@@ -11,6 +11,7 @@ export interface InventoryCheckRequest {
 
 export interface InventoryItemStatus {
   articleNumber: string
+  productId?: string
   existsInDb: boolean
   stock: number
   inStock: boolean // true if exists and stock >= quantity and stock > 0
@@ -39,7 +40,7 @@ export default defineEventHandler(async (event) => {
     const allSkusToSearch = Array.from(new Set([...requestedSkus, ...cleanSkus]))
 
     let p = getPrisma()
-    let dbProducts: Array<{ sku: string, stock: number, isActive: boolean }> = []
+    let dbProducts: Array<{ id: string, sku: string, stock: number, isActive: boolean }> = []
 
     try {
       dbProducts = await p.product.findMany({
@@ -47,6 +48,7 @@ export default defineEventHandler(async (event) => {
           sku: { in: allSkusToSearch, mode: 'insensitive' }
         },
         select: {
+          id: true,
           sku: true,
           stock: true,
           isActive: true
@@ -60,6 +62,7 @@ export default defineEventHandler(async (event) => {
           sku: { in: allSkusToSearch, mode: 'insensitive' }
         },
         select: {
+          id: true,
           sku: true,
           stock: true,
           isActive: true
@@ -68,13 +71,14 @@ export default defineEventHandler(async (event) => {
     }
 
     // Map by lowercased SKU (preferring active products) and unambiguous clean alphanumeric SKU
-    const exactMap = new Map<string, { stock: number, isActive: boolean }>()
-    const cleanMap = new Map<string, { skuLower: string, stock: number, isActive: boolean } | 'AMBIGUOUS'>()
+    const exactMap = new Map<string, { id: string, stock: number, isActive: boolean }>()
+    const cleanMap = new Map<string, { id: string, skuLower: string, stock: number, isActive: boolean } | 'AMBIGUOUS'>()
 
     for (const prod of dbProducts) {
       const lower = prod.sku.trim().toLowerCase()
       const clean = lower.replace(/[^a-z0-9]/g, '')
       const entry = {
+        id: prod.id,
         stock: Number(prod.stock || 0),
         isActive: prod.isActive
       }
@@ -121,6 +125,7 @@ export default defineEventHandler(async (event) => {
         const inStock = found.stock >= reqQty && found.stock > 0
         const statusItem: InventoryItemStatus = {
           articleNumber: art,
+          productId: found.id,
           existsInDb: true,
           stock: found.stock,
           inStock,

@@ -1,5 +1,6 @@
 import { requireAuth } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
+import { broadcastRealtimeEvent } from '~~/server/utils/realtimeBroadcast'
 
 export default defineEventHandler(async (event) => {
   const user = requireAuth(event)
@@ -60,6 +61,12 @@ export default defineEventHandler(async (event) => {
       }
     } catch (e) {}
   }
+
+  await broadcastRealtimeEvent('sm_orders_realtime', 'CHAT_CHANGE', {
+    type: 'CHAT_MESSAGE',
+    action: 'CHAT_MESSAGE_SENT',
+    messageId: message.id
+  })
 
   return {
     ...message,

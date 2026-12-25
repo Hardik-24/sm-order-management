@@ -172,6 +172,12 @@ function setupRealtimeChannel() {
     sharedChannel.on('broadcast', { event: 'QUOTATION_CHANGE' }, (payload) => {
       triggerListeners(payload?.payload || { type: 'QUOTATION_CHANGE' })
     })
+    sharedChannel.on('broadcast', { event: 'MAINTENANCE_CHANGE' }, (payload) => {
+      triggerListeners({ type: 'MAINTENANCE_CHANGE', ...(payload?.payload || {}) })
+    })
+    sharedChannel.on('broadcast', { event: 'CHAT_CHANGE' }, (payload) => {
+      triggerListeners({ type: 'CHAT_MESSAGE', ...(payload?.payload || {}) })
+    })
 
     // 2. Direct Postgres database changes fallback
     sharedChannel

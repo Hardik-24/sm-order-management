@@ -290,6 +290,8 @@ const initForm = async () => {
         ? Number(it.gstRate)
         : (found?.taxRate !== null && found?.taxRate !== undefined ? Number(found.taxRate) : 18))
 
+    const rowTaxInc = it.isTaxInclusive !== undefined ? Boolean(it.isTaxInclusive) : isTaxInc
+
     return {
       productId: found?.id || undefined,
       articleNumber: sku || (found?.sku || 'CUSTOM'),
@@ -297,7 +299,7 @@ const initForm = async () => {
       quantity: Math.max(1, Number(it.quantity) || 1),
       unitPrice: Number(unitPrice) || 0,
       taxRate,
-      isTaxInclusive: isTaxInc,
+      isTaxInclusive: rowTaxInc,
       itemNotes: it.itemNotes || '',
       mrp,
       discount,

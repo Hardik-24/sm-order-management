@@ -178,6 +178,7 @@ export async function generateOrderSlipImage(
 
   const cust = order?.customer || {}
   const companyName = String(cust.company || cust.name || order?.customerName || 'Customer').trim()
+  const gstNumber = String(cust.gstNumber || '').trim()
   const rawAddr =
     order?.deliveryAddress ||
     [cust.address, cust.city, cust.state, cust.pincode].filter(Boolean).join(', ')
@@ -201,6 +202,7 @@ export async function generateOrderSlipImage(
       : vehicleModeRaw === 'THIRD_PARTY'
         ? { label: 'Third Party (Porter/Rapido)', bg: '#eef2ff', border: '#c7d2fe', fg: '#3730a3' }
         : { label: 'Our Vehicle', bg: '#eff6ff', border: '#bfdbfe', fg: '#1b3b5f' }
+  const isCancelled = String(order?.overallStatus || '').toUpperCase() === 'CANCELLED'
   const isRevised = Array.isArray(order?.timeline) && order.timeline.some((t: any) =>
     t?.action === 'Order Edited' ||
     t?.action === 'Batch Edited' ||
@@ -245,11 +247,13 @@ export async function generateOrderSlipImage(
   const noteLines = notesText ? wrapText(ctx, notesText, INNER_W - 32) : []
 
   const topHeaderH = 66
-  const subHeaderH = 72
+  const subHeaderH = gstNumber ? 86 : 72
   const metaCardH = 54
   const custCardH = addrLines.length ? 56 + addrLines.length * 18 : 40
-  const tableHeaderH = 36
+  const tableHeaderH = 40
+  const tableFooterH = 34
   const itemsH = itemLayouts.reduce((s, it) => s + it.rowH, 0)
+  const totalQty = computedItems.reduce((s, it) => s + (Number(it.qty) || 0), 0)
   const totalsBlockH = 98
   const notesH = noteLines.length ? 38 + noteLines.length * 21 + 14 : 0
   const footerH = 44
@@ -263,6 +267,7 @@ export async function generateOrderSlipImage(
     14 +
     tableHeaderH +
     itemsH +
+    tableFooterH +
     totalsBlockH +
     (notesH ? 14 + notesH : 0) +
     14 +
@@ -299,14 +304,23 @@ export async function generateOrderSlipImage(
   ctx.font = `500 11.5px ${FONT_SANS}`
   ctx.fillText(subText, PAD, 50)
 
+  let headerBadgeX = PAD + ctx.measureText(subText).width + 8
   if (isRevised) {
-    const subW = ctx.measureText(subText).width
     ctx.font = `800 9.5px ${FONT_SANS}`
     const revText = 'REVISED'
     const revW = ctx.measureText(revText).width + 12
-    drawRoundRect(ctx, PAD + subW + 8, 38, revW, 16, 4, '#f59e0b')
+    drawRoundRect(ctx, headerBadgeX, 38, revW, 16, 4, '#f59e0b')
     ctx.fillStyle = '#111827'
-    ctx.fillText(revText, PAD + subW + 14, 49.5)
+    ctx.fillText(revText, headerBadgeX + 6, 49.5)
+    headerBadgeX += revW + 6
+  }
+  if (isCancelled) {
+    ctx.font = `800 9.5px ${FONT_SANS}`
+    const cancelText = 'CANCELLED'
+    const cancelW = ctx.measureText(cancelText).width + 12
+    drawRoundRect(ctx, headerBadgeX, 38, cancelW, 16, 4, '#dc2626')
+    ctx.fillStyle = '#ffffff'
+    ctx.fillText(cancelText, headerBadgeX + 6, 49.5)
   }
 
   // Right side of header: Order Date
@@ -340,6 +354,12 @@ export async function generateOrderSlipImage(
   ctx.fillStyle = '#111827'
   ctx.font = `700 15.5px ${FONT_SANS}`
   ctx.fillText(companyName, PAD, y + 47)
+
+  if (gstNumber) {
+    ctx.fillStyle = '#4b5563'
+    ctx.font = `600 11px ${FONT_SANS}`
+    ctx.fillText(`GSTIN: ${gstNumber}`, PAD, y + 66)
+  }
 
   // Right: Grand Total + items pill
   ctx.textAlign = 'right'
@@ -413,7 +433,7 @@ export async function generateOrderSlipImage(
   y += 14
 
   // 5. Order Items + Totals Card
-  const itemsCardH = tableHeaderH + itemsH + totalsBlockH
+  const itemsCardH = tableHeaderH + itemsH + tableFooterH + totalsBlockH
   drawRoundRect(ctx, PAD, y, INNER_W, itemsCardH, 10, '#ffffff', '#e5e2dc')
 
   // Table Header
@@ -433,12 +453,15 @@ export async function generateOrderSlipImage(
 
   ctx.fillStyle = '#6b7280'
   ctx.font = `700 10.5px ${FONT_SANS}`
-  ctx.fillText('#', COL_IDX_X, y + 22)
-  ctx.fillText('ITEM DESCRIPTION', COL_ITEM_X, y + 22)
+  ctx.fillText('#', COL_IDX_X, y + 24)
+  ctx.fillText('ITEM DESCRIPTION', COL_ITEM_X, y + 24)
   ctx.textAlign = 'right'
-  ctx.fillText('QTY', COL_QTY_R, y + 22)
-  ctx.fillText('RATE', COL_RATE_R, y + 22)
-  ctx.fillText('TOTAL', COL_TOTAL_R, y + 22)
+  ctx.fillText('QTY', COL_QTY_R, y + 24)
+  ctx.fillText('RATE', COL_RATE_R, y + 24)
+  ctx.fillText('TOTAL', COL_TOTAL_R, y + 18)
+  ctx.fillStyle = '#9ca3af'
+  ctx.font = `600 8.5px ${FONT_SANS}`
+  ctx.fillText('(Incl. GST)', COL_TOTAL_R, y + 30)
   ctx.textAlign = 'left'
 
   y += tableHeaderH
@@ -542,6 +565,27 @@ export async function generateOrderSlipImage(
 
     y += rowH
   })
+
+  // Table Total Row (matches sum of TOTAL Incl. GST column = Grand Total)
+  ctx.fillStyle = '#f1f5f9'
+  ctx.fillRect(PAD + 1, y, INNER_W - 2, tableFooterH)
+  ctx.strokeStyle = '#cbd5e1'
+  ctx.beginPath()
+  ctx.moveTo(PAD, y + tableFooterH)
+  ctx.lineTo(W - PAD, y + tableFooterH)
+  ctx.stroke()
+
+  ctx.fillStyle = '#1b3b5f'
+  ctx.font = `700 12px ${FONT_SANS}`
+  ctx.fillText('TOTAL', COL_ITEM_X, y + 21)
+
+  ctx.textAlign = 'right'
+  ctx.font = `700 13px ${FONT_SANS}`
+  ctx.fillText(String(totalQty), COL_QTY_R, y + 21)
+  ctx.fillText(`₹${formatINR(grandTotal)}`, COL_TOTAL_R, y + 21)
+  ctx.textAlign = 'left'
+
+  y += tableFooterH
 
   // 6. Totals Section — Uniform 13px font size & exact COL_TOTAL_R right alignment
   ctx.save()

@@ -263,9 +263,9 @@ const getRowBreakdown = (row: any): RowBreakdown => {
     }
   }
 
-  withoutTax = Math.round(withoutTax * 10000) / 10000
-  finalRate = Math.round(finalRate * 10000) / 10000
-  const gstAmount = Math.round(Math.abs(finalRate - withoutTax) * 10000) / 10000
+  withoutTax = Math.round(withoutTax * 100) / 100
+  finalRate = Math.round(finalRate * 100) / 100
+  const gstAmount = Math.round(Math.abs(finalRate - withoutTax) * 100) / 100
 
   return {
     withoutTax,

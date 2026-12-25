@@ -768,8 +768,34 @@ const canConvertQuote = (quote: any) => {
   return false
 }
 
-const openConvertModal = (quote: any) => {
-  selectedQuoteForConversion.value = quote
+const loadingQuoteId = ref<string | null>(null)
+
+const fetchFullQuote = async (quote: any) => {
+  if (!quote?.id) return quote
+  if (Array.isArray(quote.items) && quote.signature !== undefined) {
+    return quote
+  }
+  if (loadingQuoteId.value === quote.id) return null
+  loadingQuoteId.value = quote.id
+  try {
+    const full = await $fetch<any>(`/api/quotations/${quote.id}`)
+    Object.assign(quote, full)
+    return full
+  } catch (err: any) {
+    console.error('Failed to load quotation details:', err)
+    alert(err?.data?.statusMessage || err?.message || 'Failed to load quotation details')
+    return null
+  } finally {
+    if (loadingQuoteId.value === quote.id) {
+      loadingQuoteId.value = null
+    }
+  }
+}
+
+const openConvertModal = async (quote: any) => {
+  const full = await fetchFullQuote(quote)
+  if (!full) return
+  selectedQuoteForConversion.value = full
   isConvertModalOpen.value = true
 }
 
@@ -926,8 +952,10 @@ const openNewQuoteModal = () => {
   isModalOpen.value = true
 }
 
-const viewQuoteDetails = (quote: any) => {
-  selectedQuote.value = quote
+const viewQuoteDetails = async (quote: any) => {
+  const full = await fetchFullQuote(quote)
+  if (!full) return
+  selectedQuote.value = full
   isModalOpen.value = true
 }
 

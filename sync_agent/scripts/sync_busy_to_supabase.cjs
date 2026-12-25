@@ -786,8 +786,9 @@ async function runSync() {
           "voucherNo" = EXCLUDED."voucherNo",
           "voucherDate" = EXCLUDED."voucherDate",
           quantity = EXCLUDED.quantity,
+          source = 'BUSY',
           "updatedAt" = NOW()
-        WHERE EXCLUDED."voucherDate" >= historical_prices."voucherDate"
+        WHERE (historical_prices.source = 'BUSY' OR EXCLUDED."voucherDate" >= historical_prices."voucherDate")
           AND (
             historical_prices."unitPrice" IS DISTINCT FROM EXCLUDED."unitPrice"
             OR historical_prices."basePrice" IS DISTINCT FROM EXCLUDED."basePrice"
@@ -795,9 +796,29 @@ async function runSync() {
             OR historical_prices."voucherNo" IS DISTINCT FROM EXCLUDED."voucherNo"
             OR historical_prices."voucherDate" IS DISTINCT FROM EXCLUDED."voucherDate"
             OR historical_prices.quantity IS DISTINCT FROM EXCLUDED.quantity
+            OR historical_prices.source IS DISTINCT FROM 'BUSY'
           );
       `);
       hpSyncedCount += chunk.length;
+    }
+
+    if (pricesToUpsert.length > 0) {
+      const validPairsJson = JSON.stringify(
+        pricesToUpsert.map(h => ({ c: h.customerId, p: h.productId }))
+      );
+      const removedCount = await prisma.$executeRawUnsafe(
+        `DELETE FROM historical_prices hp
+         WHERE hp.source = 'BUSY'
+           AND NOT EXISTS (
+             SELECT 1
+             FROM jsonb_to_recordset($1::jsonb) AS v(c text, p text)
+             WHERE v.c = hp."customerId" AND v.p = hp."productId"
+           )`,
+        validPairsJson
+      );
+      if (removedCount > 0) {
+        console.log(`  -> Cleaned up ${removedCount} stale BUSY historical price records.`);
+      }
     }
     console.log(`  -> Synced ${hpSyncedCount} latest billed prices to database.`);
   }

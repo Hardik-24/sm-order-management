@@ -55,10 +55,10 @@ const limit = ref(10)
 const approveTableRef = ref<HTMLElement | null>(null)
 const search = ref('')
 const debouncedSearch = refDebounced(search, 300)
-const startDate = ref(getTodayYMD())
-const endDate = ref(getTodayYMD())
+const startDate = ref('')
+const endDate = ref('')
 const salesPersonId = ref('')
-const status = ref('')
+const status = ref('UNFULFILLED')
 const billingStatus = ref('')
 const packingStatus = ref('')
 const deliveryStatus = ref('')
@@ -75,21 +75,22 @@ const queryObj = computed(() => {
     page: page.value,
     limit: limit.value
   }
-  if (status.value) {
+  if (status.value && status.value !== 'UNFULFILLED') {
     q.status = status.value
   } else {
+    const fallbackStatus = status.value === 'UNFULFILLED' ? 'UNFULFILLED' : '!CANCELLED'
     if (activeTab.value === 'PENDING') {
       q.isApproved = 'false'
-      q.status = '!CANCELLED'
+      q.status = fallbackStatus
     } else if (activeTab.value === 'URGENT') {
       q.isUrgent = 'true'
       q.isApproved = 'false'
-      q.status = '!CANCELLED'
+      q.status = fallbackStatus
     } else if (activeTab.value === 'APPROVED') {
       q.isApproved = 'true'
-      q.status = '!CANCELLED'
+      q.status = fallbackStatus
     } else if (activeTab.value === 'ALL') {
-      q.status = '!CANCELLED'
+      q.status = fallbackStatus
     }
   }
 

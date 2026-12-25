@@ -3,6 +3,7 @@ import { prisma } from '~~/server/utils/prisma'
 import { sendPushNotification } from '~~/server/utils/firebaseAdmin'
 import { isNotificationEnabled } from '~~/server/utils/notificationSettings'
 import { broadcastRealtimeEvent } from '~~/server/utils/realtimeBroadcast'
+import { syncMasterOrderFromBatches } from '~~/server/utils/masterOrderSync'
 
 function calculateOverallStatus(billing: string, packing: string, delivery: string) {
   if (delivery === 'DELIVERED') return 'DELIVERED';
@@ -111,6 +112,10 @@ export default defineEventHandler(async (event) => {
     orderId: id,
     order: updatedOrder
   })
+
+  if (updatedOrder.parentOrderId) {
+    await syncMasterOrderFromBatches(updatedOrder.parentOrderId)
+  }
 
   return updatedOrder
 })

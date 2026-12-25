@@ -2,6 +2,7 @@ import { requireRole, getUserFromEvent } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
 import { syncOrderTripState } from '~~/server/utils/tripSync'
 import { broadcastRealtimeEvent } from '~~/server/utils/realtimeBroadcast'
+import { syncMasterOrderFromBatches } from '~~/server/utils/masterOrderSync'
 
 function calculateOverallStatus(billing: string, packing: string, delivery: string) {
   if (delivery === 'DELIVERED') return 'DELIVERED';
@@ -117,6 +118,10 @@ export default defineEventHandler(async (event) => {
     orderId: id,
     order: updatedOrder
   })
+
+  if (updatedOrder.parentOrderId) {
+    await syncMasterOrderFromBatches(updatedOrder.parentOrderId)
+  }
 
   return updatedOrder
 })

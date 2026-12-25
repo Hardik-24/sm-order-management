@@ -206,6 +206,41 @@
           <ChevronRight class="w-4 h-4 group-hover:translate-x-1 transition-transform" />
         </div>
       </div>
+
+      <!-- 7. Maintenance Mode Tile -->
+      <div 
+        @click="openMaintenanceModal"
+        class="group relative bg-white rounded-2xl border border-gray-200/90 p-5 shadow-xs hover:shadow-md hover:border-amber-400 hover:-translate-y-0.5 transition-all duration-200 cursor-pointer flex flex-col justify-between overflow-hidden"
+      >
+        <div class="absolute -right-6 -bottom-6 w-28 h-28 bg-amber-50/80 rounded-full group-hover:scale-125 transition-transform duration-300 pointer-events-none"></div>
+        <div class="space-y-3.5 relative z-10">
+          <div class="flex items-center justify-between">
+            <div class="w-11 h-11 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-700 flex items-center justify-center group-hover:scale-110 transition-transform shadow-2xs">
+              <Wrench class="w-5 h-5" />
+            </div>
+            <span 
+              class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border shadow-2xs"
+              :class="maintenanceEnabled 
+                ? 'bg-amber-100 text-amber-900 border-amber-300' 
+                : 'bg-gray-100 text-gray-700 border-gray-200'"
+            >
+              {{ maintenanceEnabled ? 'Active' : 'Off' }}
+            </span>
+          </div>
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-gray-900 group-hover:text-amber-800 transition-colors">
+              Maintenance Mode
+            </h3>
+            <p class="text-xs text-gray-500 mt-1 leading-relaxed">
+              Temporarily lock the app for all users in real time during database migrations or updates.
+            </p>
+          </div>
+        </div>
+        <div class="pt-3 mt-3 border-t border-gray-100 flex items-center justify-between text-xs font-bold text-amber-700 group-hover:text-amber-900 relative z-10">
+          <span>{{ maintenanceEnabled ? 'Currently Active' : 'Configure & Toggle' }}</span>
+          <ChevronRight class="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+        </div>
+      </div>
     </div>
 
     <!-- Users & Permissions Modal -->
@@ -1580,6 +1615,58 @@
       @saved="fetchActivePushDevices"
     />
 
+    <!-- Maintenance Mode Modal -->
+    <Teleport to="body">
+      <div v-if="isMaintenanceModalOpen" class="fixed inset-0 z-[500] flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" @click="isMaintenanceModalOpen = false"></div>
+        <div class="relative bg-white rounded-2xl shadow-2xl w-full max-w-md border border-gray-100 overflow-hidden">
+          <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center">
+                <Wrench class="w-4 h-4" />
+              </div>
+              <div>
+                <h3 class="text-sm font-bold text-gray-900">App Maintenance Mode</h3>
+                <p class="text-[11px] text-gray-500">Locks all screens live without refresh</p>
+              </div>
+            </div>
+            <button type="button" @click="isMaintenanceModalOpen = false" class="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 cursor-pointer">
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+          <div class="p-5 space-y-4">
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+              Enabling this immediately blocks all users (including Admin from regular pages). Only Admin sees a <strong>Turn Off Maintenance Mode</strong> button on the maintenance screen.
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-gray-700 mb-1.5">Message shown to users</label>
+              <textarea
+                v-model="maintenanceDraftMsg"
+                rows="3"
+                placeholder="App is under maintenance. Will resume shortly."
+                class="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs text-gray-900 focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 outline-none"
+              ></textarea>
+            </div>
+          </div>
+          <div class="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-2.5">
+            <button type="button" @click="isMaintenanceModalOpen = false" class="px-4 py-2 rounded-xl border border-gray-300 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer">
+              Cancel
+            </button>
+            <button
+              type="button"
+              @click="toggleMaintenanceFromAdmin(!maintenanceEnabled)"
+              :disabled="isUpdatingMaintenance"
+              class="px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              :class="maintenanceEnabled ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-amber-600 hover:bg-amber-700'"
+            >
+              <Loader2 v-if="isUpdatingMaintenance" class="w-3.5 h-3.5 animate-spin" />
+              <span>{{ maintenanceEnabled ? 'Turn Off Maintenance' : 'Enable Maintenance Mode' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
   </div>
 </template>
 
@@ -1603,7 +1690,8 @@ import {
   Phone,
   Truck,
   Trash2,
-  Bell
+  Bell,
+  Wrench
 } from 'lucide-vue-next'
 import AdminMastersModal from '~/components/dashboard/AdminMastersModal.vue'
 import AdminSheetTabsModal from '~/components/dashboard/AdminSheetTabsModal.vue'
@@ -1665,6 +1753,25 @@ const isSheetTabsModalOpen = ref(false)
 const isSettingsModalOpen = ref(false)
 const isDevicesModalOpen = ref(false)
 const isNotificationsModalOpen = ref(false)
+const isMaintenanceModalOpen = ref(false)
+const { maintenanceEnabled, maintenanceMessage, isUpdatingMaintenance, fetchMaintenanceState, setMaintenanceState } = useMaintenanceMode()
+const maintenanceDraftMsg = ref('')
+
+const openMaintenanceModal = async () => {
+  await fetchMaintenanceState()
+  maintenanceDraftMsg.value = maintenanceMessage.value
+  isMaintenanceModalOpen.value = true
+}
+
+const toggleMaintenanceFromAdmin = async (enable: boolean) => {
+  try {
+    await setMaintenanceState(enable, maintenanceDraftMsg.value)
+    isMaintenanceModalOpen.value = false
+    showSaved(enable ? 'Maintenance mode enabled' : 'Maintenance mode disabled')
+  } catch (err: any) {
+    showEditing(`Error: ${err?.data?.statusMessage || err?.message || 'Could not update maintenance mode'}`)
+  }
+}
 const activePushDevicesCount = ref(0)
 const systemSettings = ref<{ quotationAnonymousMode: boolean }>({ quotationAnonymousMode: false })
 const isSaving = ref(false)

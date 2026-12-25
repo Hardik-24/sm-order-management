@@ -287,6 +287,22 @@ const handleNotificationClick = (notif: any) => {
 
 // Subscribe to Realtime Sync via Supabase WebSocket + Local BroadcastChannel
 const { onOrderSync } = useRealtimeSync()
+let notifDebounceTimer: any = null
+let hasPendingNotifRefresh = false
+
+const scheduleNotificationRefresh = () => {
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+    hasPendingNotifRefresh = true
+    return
+  }
+  if (notifDebounceTimer) clearTimeout(notifDebounceTimer)
+  notifDebounceTimer = setTimeout(() => {
+    notifDebounceTimer = null
+    hasPendingNotifRefresh = false
+    fetchNotifications(true, true)
+  }, 5000)
+}
+
 const unsubscribeSync = onOrderSync((event) => {
   const isSyncOrSettingEvent =
     event?.type === 'SYNC_CHANGE' ||
@@ -295,7 +311,7 @@ const unsubscribeSync = onOrderSync((event) => {
 
   // Only refresh order timeline notifications on actual order/trip updates (not sync/settings heartbeats)
   if (!isSyncOrSettingEvent) {
-    fetchNotifications(true, true)
+    scheduleNotificationRefresh()
   }
 
   // Instantly refresh BUSY timestamp when a sync finishes across any device or background script
@@ -342,6 +358,10 @@ let relativeTimer: any = null
 const handleVisibilityChange = () => {
   if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
     fetchSyncStatus()
+    if (hasPendingNotifRefresh || Date.now() - notificationsLastFetchedAt.value > 60_000) {
+      hasPendingNotifRefresh = false
+      fetchNotifications(true, true)
+    }
   }
 }
 
@@ -370,6 +390,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (unsubscribeSync) unsubscribeSync()
+  if (notifDebounceTimer) clearTimeout(notifDebounceTimer)
   if (syncPollTimer) clearInterval(syncPollTimer)
   if (relativeTimer) clearInterval(relativeTimer)
   if (typeof document !== 'undefined') {

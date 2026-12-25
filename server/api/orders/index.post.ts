@@ -15,6 +15,7 @@ export default defineEventHandler(async (event) => {
   if (!body) {
     throw createError({ statusCode: 400, message: 'Request body is required' })
   }
+  const isDryRun = Boolean(body.dryRun) && user?.role === 'ADMIN'
 
   const { 
     customerId, 
@@ -95,6 +96,8 @@ export default defineEventHandler(async (event) => {
 
     if (existingCustomer) {
       resolvedCustomerId = existingCustomer.id
+    } else if (isDryRun) {
+      resolvedCustomerId = 'DRY_RUN_CUSTOMER'
     } else {
       const city = customCustomer?.city ? String(customCustomer.city).trim() : 'Mysuru'
       const newCustomer = await prisma.customer.create({
@@ -165,18 +168,27 @@ export default defineEventHandler(async (event) => {
         ? Number(item.taxRate)
         : 18
 
-      product = await prisma.product.create({
-        data: {
+      if (isDryRun) {
+        product = {
+          id: 'DRY_RUN_PRODUCT',
           name: customName,
           sku: finalSku,
-          categoryId: cat.id,
-          unit: item.unit || 'PIECE',
-          price: unitPrice,
-          stock: 0,
-          taxRate: itemTaxRate,
-          isBusySynced: false
+          taxRate: itemTaxRate
         }
-      })
+      } else {
+        product = await prisma.product.create({
+          data: {
+            name: customName,
+            sku: finalSku,
+            categoryId: cat.id,
+            unit: item.unit || 'PIECE',
+            price: unitPrice,
+            stock: 0,
+            taxRate: itemTaxRate,
+            isBusySynced: false
+          }
+        })
+      }
       isItemBusySynced = false
     }
     
@@ -226,6 +238,24 @@ export default defineEventHandler(async (event) => {
   }
 
   totalAmount = Number(totalAmount.toFixed(2))
+
+  if (isDryRun) {
+    return {
+      dryRun: true,
+      customerId: resolvedCustomerId,
+      salesPersonId: resolvedSalesPersonId,
+      deliveryAddress: resolvedDeliveryAddress,
+      deliveryAddressId: deliveryAddressId || null,
+      vehicleMode: (vehicleMode === 'PARTY_VEHICLE' || vehicleMode === 'THIRD_PARTY') ? vehicleMode : 'OUR_FLEET',
+      isUrgent: Boolean(isUrgent),
+      paymentTerms: paymentTerms || 'IMMEDIATE',
+      poNumber: poNumber && String(poNumber).trim() ? String(poNumber).trim() : null,
+      requiredDeliveryDate: requiredDeliveryDate || null,
+      notes: notes || null,
+      totalAmount,
+      items: orderItemsData
+    }
+  }
 
   const year = new Date().getFullYear()
   let order = null

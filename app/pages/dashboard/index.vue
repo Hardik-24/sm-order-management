@@ -96,9 +96,9 @@ const { data: dashboardData, pending: dashboardPending, refresh: refreshDashboar
 const page = ref(1)
 const limit = ref(10)
 const search = ref('')
-const startDate = ref(getTodayYMD())
-const endDate = ref(getTodayYMD())
-const status = ref('')
+const startDate = ref('')
+const endDate = ref('')
+const status = ref('UNFULFILLED')
 const billingStatus = ref('')
 const packingStatus = ref('')
 const deliveryStatus = ref('')
@@ -108,15 +108,15 @@ const activeStatCard = ref<string | null>(null)
 
 const handleStatCardClick = (cardKey: string) => {
   if (activeStatCard.value === cardKey) {
-    // Toggle OFF: reset all filters back to default (Today)
+    // Toggle OFF: reset all filters back to default (Not Fulfilled All Time)
     activeStatCard.value = null
-    startDate.value = getTodayYMD()
-    endDate.value = getTodayYMD()
+    startDate.value = ''
+    endDate.value = ''
     isApproved.value = ''
     packingStatus.value = ''
     billingStatus.value = ''
     deliveryStatus.value = ''
-    status.value = ''
+    status.value = 'UNFULFILLED'
     page.value = 1
     return
   }

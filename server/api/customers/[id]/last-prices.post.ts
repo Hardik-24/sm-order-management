@@ -1,5 +1,6 @@
 import { requireAuth } from '~~/server/utils/auth'
 import { prisma } from '~~/server/utils/prisma'
+import { getRestrictedAdminCustomers } from '~~/server/utils/adminCustomers'
 
 export default defineEventHandler(async (event) => {
   requireAuth(event)
@@ -7,6 +8,11 @@ export default defineEventHandler(async (event) => {
   const customerId = event.context.params?.id
   if (!customerId) {
     throw createError({ statusCode: 400, message: 'Missing customer ID' })
+  }
+
+  const restricted = await getRestrictedAdminCustomers(event)
+  if (restricted && restricted.ids.includes(customerId)) {
+    throw createError({ statusCode: 403, message: 'You do not have permission to view this Admin-managed customer.' })
   }
 
   const body = await readBody(event) || {}

@@ -3,6 +3,7 @@ import { prisma } from '~~/server/utils/prisma'
 import { syncOrderTripState } from '~~/server/utils/tripSync'
 import { sendPushNotification } from '~~/server/utils/firebaseAdmin'
 import { isNotificationEnabled } from '~~/server/utils/notificationSettings'
+import { syncMasterOrderFromBatches } from '~~/server/utils/masterOrderSync'
 
 export default defineEventHandler(async (event) => {
   const user = await getUserFromEvent(event)
@@ -124,6 +125,10 @@ export default defineEventHandler(async (event) => {
     orderId: updatedOrder.id,
     order: updatedOrder
   })
+
+  if (updatedOrder.parentOrderId) {
+    await syncMasterOrderFromBatches(updatedOrder.parentOrderId)
+  }
 
   return updatedOrder
 })
