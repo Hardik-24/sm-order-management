@@ -179,69 +179,6 @@ function setupRealtimeChannel() {
       triggerListeners({ type: 'CHAT_MESSAGE', ...(payload?.payload || {}) })
     })
 
-    // 2. Direct Postgres database changes fallback
-    sharedChannel
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, (payload) => {
-        const rec = payload.new || payload.old
-        triggerListeners({ type: 'DB_ORDER_CHANGE', table: 'orders', orderId: rec?.id, record: rec })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'billing_statuses' }, (payload) => {
-        const rec = payload.new || payload.old
-        triggerListeners({ type: 'DB_BILLING_CHANGE', table: 'billing_statuses', orderId: rec?.order_id || rec?.orderId, record: rec })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'packing_statuses' }, (payload) => {
-        const rec = payload.new || payload.old
-        triggerListeners({ type: 'DB_PACKING_CHANGE', table: 'packing_statuses', orderId: rec?.order_id || rec?.orderId, record: rec })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery_statuses' }, (payload) => {
-        const rec = payload.new || payload.old
-        triggerListeners({ type: 'DB_DELIVERY_CHANGE', table: 'delivery_statuses', orderId: rec?.order_id || rec?.orderId, record: rec })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_items' }, (payload) => {
-        const rec = payload.new || payload.old
-        triggerListeners({ type: 'DB_ORDER_ITEM_CHANGE', table: 'order_items', orderId: rec?.order_id || rec?.orderId, record: rec })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'customers' }, (payload) => {
-        triggerListeners({ type: 'DB_CUSTOMER_CHANGE', table: 'customers', record: payload.new || payload.old })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, (payload) => {
-        triggerListeners({ type: 'DB_PRODUCT_CHANGE', table: 'products', record: payload.new || payload.old })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, (payload) => {
-        triggerListeners({ type: 'DB_CATEGORY_CHANGE', table: 'categories', record: payload.new || payload.old })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, (payload) => {
-        triggerListeners({ type: 'DB_USER_CHANGE', table: 'users', eventType: payload.eventType, record: payload.new || payload.old, oldRecord: payload.old, newRecord: payload.new })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages' }, (payload) => {
-        triggerListeners({ type: 'DB_CHAT_CHANGE', table: 'chat_messages', record: payload.new || payload.old })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_timeline' }, (payload) => {
-        const rec = payload.new || payload.old
-        triggerListeners({ type: 'DB_TIMELINE_CHANGE', table: 'order_timeline', orderId: rec?.order_id || rec?.orderId, record: rec })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_requests' }, (payload) => {
-        triggerListeners({ type: 'DB_ORDER_REQUEST_CHANGE', table: 'order_requests', record: payload.new || payload.old })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'trips' }, (payload) => {
-        triggerListeners({ type: 'DB_TRIP_CHANGE', table: 'trips', record: payload.new || payload.old })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_settlements' }, (payload) => {
-        triggerListeners({ type: 'DB_SETTLEMENT_CHANGE', table: 'driver_settlements', record: payload.new || payload.old })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_stops' }, (payload) => {
-        triggerListeners({ type: 'DB_TRIP_STOP_CHANGE', table: 'trip_stops', record: payload.new || payload.old })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'system_settings' }, (payload) => {
-        triggerListeners({ type: 'DB_SYSTEM_SETTING_CHANGE', table: 'system_settings', record: payload.new || payload.old })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'trusted_devices' }, (payload) => {
-        triggerListeners({ type: 'DB_DEVICE_CHANGE', table: 'trusted_devices', eventType: payload.eventType, record: payload.new || payload.old, oldRecord: payload.old, newRecord: payload.new })
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'quotations' }, (payload) => {
-        triggerListeners({ type: 'DB_QUOTATION_CHANGE', table: 'quotations', record: payload.new || payload.old })
-      })
-
     sharedChannel.subscribe((status) => {
       if (status === 'SUBSCRIBED') {
         isSubscribed = true
