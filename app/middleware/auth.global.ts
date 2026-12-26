@@ -1,18 +1,39 @@
 // Auth middleware - protects /dashboard and /driver routes
 export default defineNuxtRouteMiddleware(async (to) => {
   const { user, fetchUser } = useAuth()
+  const config = useRuntimeConfig()
+  const isCapacitorLocal = import.meta.client && Boolean(config.public.capacitorApiBase)
 
-  // Always verify live session from server on protected routes
-  if (to.path.startsWith('/dashboard') || to.path.startsWith('/driver')) {
-    await fetchUser()
+  // In local APK bundle mode, render immediately from cached session and verify in background
+  if (isCapacitorLocal) {
+    if (user.value) {
+      void fetchUser()
+    } else {
+      let hasToken = false
+      try {
+        hasToken = Boolean(localStorage.getItem('sm_flow_auth_token'))
+      } catch {}
+      if (hasToken) {
+        await fetchUser()
+      }
+    }
+  } else {
+    // Always verify live session from server on protected routes
+    if (to.path.startsWith('/dashboard') || to.path.startsWith('/driver')) {
+      await fetchUser()
+      if (!user.value) {
+        return navigateTo(`/login?redirect=${encodeURIComponent(to.fullPath)}`)
+      }
+    }
+
+    // If we don't have user data yet, try to fetch from server
     if (!user.value) {
-      return navigateTo(`/login?redirect=${encodeURIComponent(to.fullPath)}`)
+      await fetchUser()
     }
   }
 
-  // If we don't have user data yet, try to fetch from server
-  if (!user.value) {
-    await fetchUser()
+  if ((to.path.startsWith('/dashboard') || to.path.startsWith('/driver')) && !user.value) {
+    return navigateTo(`/login?redirect=${encodeURIComponent(to.fullPath)}`)
   }
 
   // If already logged in and visiting login, redirect to appropriate portal

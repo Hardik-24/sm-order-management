@@ -43,12 +43,25 @@ export default defineNuxtPlugin(() => {
       }
     }
 
-  // 2. Hide Native Splash Screen cleanly after Nuxt has hydrated
+  // 2. Hide Native Splash Screen cleanly after first page renders (with safety fallback)
   if (SplashScreen) {
     try {
-      setTimeout(() => {
-        SplashScreen.hide()
-      }, 150)
+      let splashHidden = false
+      const hideSplash = () => {
+        if (splashHidden) return
+        splashHidden = true
+        try {
+          SplashScreen.hide()
+        } catch (e) {
+          console.warn('SplashScreen hide skipped:', e)
+        }
+      }
+
+      const nuxtApp = useNuxtApp()
+      nuxtApp.hook('page:finish', () => {
+        requestAnimationFrame(() => hideSplash())
+      })
+      setTimeout(hideSplash, 1500)
     } catch (e) {
       console.warn('SplashScreen hide skipped:', e)
     }

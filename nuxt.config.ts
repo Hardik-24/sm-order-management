@@ -2,6 +2,7 @@
 export default defineNuxtConfig({
   compatibilityDate: '2025-05-10',
   ssr: process.env.CAPACITOR_LOCAL !== 'true',
+  ...(process.env.CAPACITOR_LOCAL === 'true' ? { spaLoadingTemplate: 'spa-loading-template.html' } : {}),
 
   devtools: { enabled: false },
 

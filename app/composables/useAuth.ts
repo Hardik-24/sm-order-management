@@ -2,7 +2,21 @@
 import type { SessionUser, UserRole } from '~/types'
 
 export const useAuth = () => {
-  const user = useState<SessionUser | null>('auth_user', () => null)
+  const config = useRuntimeConfig()
+  const isCapacitorLocal = import.meta.client && Boolean(config.public.capacitorApiBase)
+
+  const user = useState<SessionUser | null>('auth_user', () => {
+    if (isCapacitorLocal) {
+      try {
+        const hasToken = Boolean(localStorage.getItem('sm_flow_auth_token'))
+        const cached = localStorage.getItem('sm_flow_auth_user')
+        if (hasToken && cached) {
+          return JSON.parse(cached) as SessionUser
+        }
+      } catch {}
+    }
+    return null
+  })
   const isLoggedIn = computed(() => !!user.value)
 
   /** Login with email, password, and hardware device payload */
@@ -15,9 +29,15 @@ export const useAuth = () => {
       if (import.meta.client && data.token) {
         try {
           localStorage.setItem('sm_flow_auth_token', data.token)
+          localStorage.setItem('sm_flow_auth_user', JSON.stringify(data.user))
         } catch {}
       }
       user.value = data.user
+      if (import.meta.client) {
+        try {
+          localStorage.setItem('sm_flow_auth_user', JSON.stringify(data.user))
+        } catch {}
+      }
       return { success: true }
     } catch (err: any) {
       const errData = err.data || {}
@@ -47,6 +67,7 @@ export const useAuth = () => {
     if (import.meta.client) {
       try {
         localStorage.removeItem('sm_flow_auth_token')
+        localStorage.removeItem('sm_flow_auth_user')
       } catch {}
     }
     user.value = null
@@ -61,6 +82,11 @@ export const useAuth = () => {
         headers: reqHeaders.cookie ? { cookie: reqHeaders.cookie } : undefined
       })
       user.value = data.user
+      if (import.meta.client) {
+        try {
+          localStorage.setItem('sm_flow_auth_user', JSON.stringify(data.user))
+        } catch {}
+      }
     } catch (err: any) {
       const status = err?.statusCode || err?.status || err?.response?.status
       // Only clear session on explicit 401/403 authorization rejections.
@@ -69,6 +95,7 @@ export const useAuth = () => {
         if (import.meta.client) {
       try {
         localStorage.removeItem('sm_flow_auth_token')
+        localStorage.removeItem('sm_flow_auth_user')
       } catch {}
     }
     user.value = null
@@ -84,6 +111,7 @@ export const useAuth = () => {
         if (import.meta.client) {
       try {
         localStorage.removeItem('sm_flow_auth_token')
+        localStorage.removeItem('sm_flow_auth_user')
       } catch {}
     }
     user.value = null
