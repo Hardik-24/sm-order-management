@@ -559,7 +559,7 @@
             </div>
 
             <!-- 3. Drawer Body (Scrollable) -->
-            <div class="flex-grow overflow-y-auto bg-gray-50/40 p-3.5 sm:p-5 space-y-3.5">
+            <div class="flex-grow overflow-y-auto overscroll-contain bg-gray-50/40 p-3.5 sm:p-5 space-y-3.5">
               
               <!-- A. FINANCIAL OVERVIEW CARD (Unified for Sales / Purchases) -->
               <!-- For Sales Vouchers: Clean Profitability & Financial Health Card -->
