@@ -2798,11 +2798,11 @@ onUnmounted(() => {
               <div class="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-emerald-600/10 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-200/50">
                 <TrendingUp class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-700" />
               </div>
-              <div class="flex items-center gap-2 min-w-0 flex-wrap min-h-[24px]">
-                <span class="text-xs font-bold text-gray-900 group-hover:text-emerald-900 transition-colors">
+              <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-nowrap min-h-[24px] overflow-hidden">
+                <span class="text-xs font-bold text-gray-900 group-hover:text-emerald-900 transition-colors whitespace-nowrap shrink-0">
                   Profitability Summary
                 </span>
-                <span class="text-[9px] font-black uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                <span class="text-[9px] font-black uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap shrink-0">
                   Admin Only
                 </span>
                 <!-- Inline Pill Preview when collapsed -->
@@ -2810,14 +2810,14 @@ onUnmounted(() => {
                   <span 
                     v-if="marginData?.summary?.hasCostData" 
                     key="profit-pill"
-                    class="inline-flex items-center gap-1 text-[11px] font-mono font-bold px-2 py-0.5 rounded-full shadow-2xs"
+                    class="inline-flex items-center gap-1 text-[11px] font-mono font-bold px-2 py-0.5 rounded-full shadow-2xs whitespace-nowrap shrink-0"
                     :class="marginData.summary.grossProfit >= 0 ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-rose-100 text-rose-800 border border-rose-300'"
                   >
-                    <span>Est. Profit:</span>
+                    <span class="hidden sm:inline">Est. Profit:</span>
                     <span>{{ marginData.summary.grossProfit >= 0 ? '+' : '' }}{{ formatPriceExact(marginData.summary.grossProfit) }}</span>
                     <span class="text-[10px] opacity-80">({{ marginData.summary.marginPercent >= 0 ? '+' : '' }}{{ Number(marginData.summary.marginPercent).toFixed(1) }}%)</span>
                   </span>
-                  <span v-else-if="isLoadingMargin" key="profit-loading" class="inline-flex items-center h-5 w-32 rounded-full skeleton-shimmer" aria-label="Calculating profit" />
+                  <span v-else-if="isLoadingMargin" key="profit-loading" class="inline-flex items-center h-5 w-24 sm:w-32 rounded-full skeleton-shimmer shrink-0" aria-label="Calculating profit" />
                 </Transition>
               </div>
             </div>
@@ -3063,7 +3063,7 @@ onUnmounted(() => {
         </div>
 
         <!-- 4. Scrollable Drawer Body -->
-        <div ref="drawerBodyRef" class="flex-grow overflow-y-auto bg-white p-5 sm:p-6 pb-36 space-y-6">
+        <div ref="drawerBodyRef" class="flex-grow overflow-y-auto overscroll-contain bg-white p-5 sm:p-6 pb-36 space-y-6">
           
           <!-- DETAILS TAB -->
           <div v-if="activeTab === 'DETAILS'" class="space-y-6 flex flex-col">
