@@ -64,3 +64,34 @@ jobs:
           files: SM-Flow.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Package Test OTA Bundle (test/option1-local-apk only)
+        if: github.ref == 'refs/heads/test/option1-local-apk'
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUNDLE_ID="bundle-${SHORT_SHA}"
+          (cd oms_mobile_app/dist && zip -rq ../../sm-flow-bundle.zip .)
+          CHECKSUM=$(sha256sum sm-flow-bundle.zip | awk '{print $1}')
+          cat <<EOF > version.json
+          {
+            "bundleId": "${BUNDLE_ID}",
+            "version": "${SHORT_SHA}",
+            "url": "https://github.com/Hardik-24/sm-order-management/releases/download/ota-test/sm-flow-bundle.zip",
+            "checksum": "${CHECKSUM}",
+            "mandatory": false,
+            "notes": "Faster startup & UI updates (${SHORT_SHA})"
+          }
+          EOF
+
+      - name: Publish Test OTA Bundle to GitHub Releases
+        if: github.ref == 'refs/heads/test/option1-local-apk'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ota-test
+          name: "SM Flow Test OTA Bundle"
+          body: "Isolated OTA test bundle for test/option1-local-apk branch. Does not affect latest-apk."
+          files: |
+            sm-flow-bundle.zip
+            version.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

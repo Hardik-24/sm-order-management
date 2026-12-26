@@ -5,6 +5,38 @@ export const useAuth = () => {
   const config = useRuntimeConfig()
   const isCapacitorLocal = import.meta.client && Boolean(config.public.capacitorApiBase)
 
+  const getPreferences = (): any | null => {
+    if (typeof window === 'undefined') return null
+    return (window as any).Capacitor?.Plugins?.Preferences || null
+  }
+
+  const persistSessionCache = (token: string, sessionUser: SessionUser) => {
+    if (!import.meta.client) return
+    const serialized = JSON.stringify(sessionUser)
+    try {
+      localStorage.setItem('sm_flow_auth_token', token)
+      localStorage.setItem('sm_flow_auth_user', serialized)
+    } catch {}
+    const prefs = getPreferences()
+    if (prefs?.set) {
+      void prefs.set({ key: 'sm_flow_auth_token', value: token }).catch(() => {})
+      void prefs.set({ key: 'sm_flow_auth_user', value: serialized }).catch(() => {})
+    }
+  }
+
+  const clearSessionCache = () => {
+    if (!import.meta.client) return
+    try {
+      localStorage.removeItem('sm_flow_auth_token')
+      localStorage.removeItem('sm_flow_auth_user')
+    } catch {}
+    const prefs = getPreferences()
+    if (prefs?.remove) {
+      void prefs.remove({ key: 'sm_flow_auth_token' }).catch(() => {})
+      void prefs.remove({ key: 'sm_flow_auth_user' }).catch(() => {})
+    }
+  }
+
   const user = useState<SessionUser | null>('auth_user', () => {
     if (isCapacitorLocal) {
       try {
@@ -27,10 +59,7 @@ export const useAuth = () => {
         body: { email, password, device },
       })
       if (import.meta.client && data.token) {
-        try {
-          localStorage.setItem('sm_flow_auth_token', data.token)
-          localStorage.setItem('sm_flow_auth_user', JSON.stringify(data.user))
-        } catch {}
+        persistSessionCache(data.token, data.user)
       }
       user.value = data.user
       if (import.meta.client) {
@@ -64,18 +93,33 @@ export const useAuth = () => {
     } catch {
       // ignore
     }
-    if (import.meta.client) {
-      try {
-        localStorage.removeItem('sm_flow_auth_token')
-        localStorage.removeItem('sm_flow_auth_user')
-      } catch {}
-    }
+    clearSessionCache()
     user.value = null
     navigateTo('/login')
   }
 
   /** Fetch current session from server */
   async function fetchUser() {
+    if (isCapacitorLocal && import.meta.client) {
+      try {
+        if (!localStorage.getItem('sm_flow_auth_token')) {
+          const prefs = getPreferences()
+          if (prefs?.get) {
+            const [tokRes, usrRes] = await Promise.all([
+              prefs.get({ key: 'sm_flow_auth_token' }).catch(() => null),
+              prefs.get({ key: 'sm_flow_auth_user' }).catch(() => null),
+            ])
+            if (tokRes?.value) {
+              localStorage.setItem('sm_flow_auth_token', tokRes.value)
+              if (usrRes?.value) {
+                localStorage.setItem('sm_flow_auth_user', usrRes.value)
+                if (!user.value) user.value = JSON.parse(usrRes.value) as SessionUser
+              }
+            }
+          }
+        }
+      } catch {}
+    }
     try {
       const reqHeaders = useRequestHeaders(['cookie'])
       const data = await $fetch<{ user: SessionUser }>('/api/auth/me', {
@@ -92,13 +136,8 @@ export const useAuth = () => {
       // Only clear session on explicit 401/403 authorization rejections.
       // Temporary network drops or offline transitions preserve in-memory user to prevent breaking UI.
       if (status === 401 || status === 403) {
-        if (import.meta.client) {
-      try {
-        localStorage.removeItem('sm_flow_auth_token')
-        localStorage.removeItem('sm_flow_auth_user')
-      } catch {}
-    }
-    user.value = null
+        clearSessionCache()
+        user.value = null
         if (import.meta.client) {
           try {
             const route = useRoute()

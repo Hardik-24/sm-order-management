@@ -42,6 +42,12 @@ export default defineNuxtConfig({
       capacitorApiBase: process.env.CAPACITOR_LOCAL === 'true'
         ? (process.env.NUXT_PUBLIC_CAPACITOR_API_BASE || 'https://sm-order-management.vercel.app')
         : '',
+      capacitorBundleId: process.env.CAPACITOR_LOCAL === 'true'
+        ? (process.env.NUXT_PUBLIC_CAPACITOR_BUNDLE_ID || 'builtin')
+        : '',
+      otaManifestUrl: process.env.CAPACITOR_LOCAL === 'true'
+        ? (process.env.NUXT_PUBLIC_OTA_MANIFEST_URL || 'https://github.com/Hardik-24/sm-order-management/releases/download/ota-test/version.json')
+        : '',
     },
   },
 

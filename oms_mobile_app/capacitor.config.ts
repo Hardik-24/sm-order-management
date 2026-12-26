@@ -32,6 +32,11 @@ const config: CapacitorConfig = {
     PushNotifications: {
       presentationOptions: ['badge', 'sound', 'alert'],
       iconColor: '#053d77'
+    },
+    LiveUpdate: {
+      readyTimeout: 10000,
+      autoDeleteBundles: true,
+      autoBlockRolledBackBundles: true
     }
   }
 };

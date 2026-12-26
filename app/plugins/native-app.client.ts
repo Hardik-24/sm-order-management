@@ -67,6 +67,14 @@ export default defineNuxtPlugin(() => {
     }
   }
 
+  // 2b. Check for OTA web bundle updates in background (non-blocking)
+  try {
+    const { initOtaCheck } = useOtaUpdate()
+    void initOtaCheck()
+  } catch (e) {
+    console.warn('OTA check skipped:', e)
+  }
+
   // 3. Android Hardware Back Button Navigation Handler
   if (App) {
     let lastBackPress = 0
