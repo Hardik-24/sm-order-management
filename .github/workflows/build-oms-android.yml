@@ -92,7 +92,16 @@ jobs:
           node -e '
             const fs = require("fs");
             const { execSync } = require("child_process");
-            const notes = execSync("git log -1 --pretty=%s").toString().trim();
+            const rawMsg = execSync("git log -1 --pretty=%s").toString().trim();
+            const customMatch = rawMsg.match(/\[notes:\s*([^\]]+)\]/i);
+            let notes;
+            if (customMatch) {
+              notes = customMatch[1].trim();
+            } else if (/^(admin|chore|internal|ci|build|refactor)(\([^)]*\))?:/i.test(rawMsg)) {
+              notes = "Performance & stability improvements";
+            } else {
+              notes = rawMsg.replace(/\[mandatory\]/gi, "").trim() || "Performance & stability improvements";
+            }
             const manifest = {
               bundleId: process.env.BUNDLE_ID,
               version: process.env.VERSION,
