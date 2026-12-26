@@ -9,50 +9,50 @@
   >
     <div
       v-if="isModalVisible && availableUpdate"
-      class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      class="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/45 backdrop-blur-sm p-4"
     >
-      <div class="w-full max-w-sm rounded-2xl bg-[#1c1c1c] border border-white/10 text-white shadow-2xl overflow-hidden">
+      <div class="w-full max-w-sm rounded-2xl bg-white border border-slate-200 text-slate-900 shadow-2xl overflow-hidden">
         <div class="p-6 text-center">
-          <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#053d77]/30 border border-[#3b82f6]/30">
+          <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#053d77]/10 border border-[#053d77]/20">
             <RefreshCw
-              class="h-7 w-7 text-[#60a5fa]"
+              class="h-7 w-7 text-[#053d77]"
               :class="isDownloading ? 'animate-spin' : ''"
             />
           </div>
 
-          <h3 class="text-lg font-semibold tracking-tight">
+          <h3 class="text-lg font-semibold tracking-tight text-slate-900">
             {{ isDownloading ? 'Updating SM Flow...' : 'App Update Available' }}
           </h3>
 
-          <p class="mt-1.5 text-xs text-white/60">
+          <p class="mt-1 text-xs font-medium text-slate-500">
             Version {{ availableUpdate.version }}
           </p>
 
-          <p v-if="availableUpdate.notes && !isDownloading" class="mt-3 text-sm text-white/80 leading-relaxed">
+          <p v-if="availableUpdate.notes && !isDownloading" class="mt-3 text-sm text-slate-600 leading-relaxed">
             {{ availableUpdate.notes }}
           </p>
 
           <!-- Animated download progress -->
           <div v-if="isDownloading" class="mt-5">
-            <div class="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+            <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 border border-slate-200/80">
               <div
-                class="h-full rounded-full bg-gradient-to-r from-[#2563eb] to-[#60a5fa] transition-all duration-300 ease-out"
+                class="h-full rounded-full bg-gradient-to-r from-[#053d77] to-[#2563eb] transition-all duration-300 ease-out"
                 :style="{ width: `${downloadProgress}%` }"
               />
             </div>
-            <p class="mt-2 text-xs font-medium text-[#93c5fd]">
+            <p class="mt-2 text-xs font-semibold text-[#053d77]">
               Downloading update... {{ downloadProgress }}%
             </p>
           </div>
 
-          <p v-if="updateError" class="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-xs text-red-300">
+          <p v-if="updateError" class="mt-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
             {{ updateError }}
           </p>
 
           <div v-if="!isDownloading" class="mt-6 flex flex-col gap-2.5">
             <button
               type="button"
-              class="w-full rounded-xl bg-[#2563eb] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 active:scale-[0.98] transition"
+              class="w-full rounded-xl bg-[#053d77] hover:bg-[#042f5c] px-4 py-3 text-sm font-semibold text-white shadow-md shadow-[#053d77]/20 active:scale-[0.98] transition"
               @click="applyUpdate"
             >
               {{ updateError ? 'Retry Update' : 'Update Now' }}
@@ -61,7 +61,7 @@
             <button
               v-if="!availableUpdate.mandatory"
               type="button"
-              class="w-full rounded-xl bg-white/5 px-4 py-2.5 text-sm font-medium text-white/75 hover:bg-white/10 active:scale-[0.98] transition"
+              class="w-full rounded-xl bg-slate-100 hover:bg-slate-200/80 px-4 py-2.5 text-sm font-medium text-slate-700 active:scale-[0.98] transition"
               @click="dismissUpdate"
             >
               Later
