@@ -87,8 +87,10 @@ jobs:
 
       - name: Package OTA Bundle & version.json
         run: |
-          (cd .output/public && zip -rq ../../sm-flow-bundle.zip .)
-          export CHECKSUM=$(sha256sum sm-flow-bundle.zip | awk '{print $1}')
+          ZIP_NAME="sm-flow-${BUNDLE_ID}.zip"
+          (cd .output/public && zip -rq "../../${ZIP_NAME}" .)
+          export CHECKSUM=$(sha256sum "${ZIP_NAME}" | awk '{print $1}')
+          export ZIP_NAME
           node -e '
             const fs = require("fs");
             const { execSync } = require("child_process");
@@ -105,7 +107,7 @@ jobs:
             const manifest = {
               bundleId: process.env.BUNDLE_ID,
               version: process.env.VERSION,
-              url: "https://github.com/Hardik-24/sm-order-management/releases/download/ota-latest/sm-flow-bundle.zip",
+              url: `https://github.com/Hardik-24/sm-order-management/releases/download/ota-latest/${process.env.ZIP_NAME}`,
               checksum: process.env.CHECKSUM,
               mandatory: process.env.MANDATORY === "true",
               notes
@@ -125,7 +127,7 @@ jobs:
           name: "SM Flow Live OTA Bundle"
           body: "Over-the-air UI updates for SM Flow Android app."
           files: |
-            sm-flow-bundle.zip
+            sm-flow-*.zip
             version.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
