@@ -8,10 +8,15 @@ export const useAuth = () => {
   /** Login with email, password, and hardware device payload */
   async function login(email: string, password: string, device?: any): Promise<{ success: boolean; error?: string; code?: string; deviceId?: string; statusCode?: number }> {
     try {
-      const data = await $fetch<{ user: SessionUser }>('/api/auth/login', {
+      const data = await $fetch<{ user: SessionUser; token?: string }>('/api/auth/login', {
         method: 'POST',
         body: { email, password, device },
       })
+      if (import.meta.client && data.token) {
+        try {
+          localStorage.setItem('sm_flow_auth_token', data.token)
+        } catch {}
+      }
       user.value = data.user
       return { success: true }
     } catch (err: any) {
@@ -39,6 +44,11 @@ export const useAuth = () => {
     } catch {
       // ignore
     }
+    if (import.meta.client) {
+      try {
+        localStorage.removeItem('sm_flow_auth_token')
+      } catch {}
+    }
     user.value = null
     navigateTo('/login')
   }
@@ -56,7 +66,12 @@ export const useAuth = () => {
       // Only clear session on explicit 401/403 authorization rejections.
       // Temporary network drops or offline transitions preserve in-memory user to prevent breaking UI.
       if (status === 401 || status === 403) {
-        user.value = null
+        if (import.meta.client) {
+      try {
+        localStorage.removeItem('sm_flow_auth_token')
+      } catch {}
+    }
+    user.value = null
         if (import.meta.client) {
           try {
             const route = useRoute()
@@ -66,7 +81,12 @@ export const useAuth = () => {
           } catch {}
         }
       } else if (!user.value) {
-        user.value = null
+        if (import.meta.client) {
+      try {
+        localStorage.removeItem('sm_flow_auth_token')
+      } catch {}
+    }
+    user.value = null
       }
     }
   }

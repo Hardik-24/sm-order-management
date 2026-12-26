@@ -5,7 +5,6 @@ const config: CapacitorConfig = {
   appName: 'SM Flow',
   webDir: 'dist',
   server: {
-    url: 'https://sm-order-management.vercel.app',
     errorPath: 'offline.html',
     cleartext: true,
     androidScheme: 'https',

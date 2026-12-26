@@ -1,0 +1,1 @@
+body,html{overscroll-behavior-y:auto!important;touch-action:pan-y!important;overflow-y:auto!important}.state-fade-enter-active[data-v-8df09890],.state-fade-leave-active[data-v-8df09890]{transition:opacity .25s,transform .25s}.state-fade-enter-from[data-v-8df09890]{opacity:0;transform:translateY(6px)}.state-fade-leave-to[data-v-8df09890]{opacity:0;transform:translateY(-6px)}

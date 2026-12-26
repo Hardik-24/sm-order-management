@@ -1,6 +1,7 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: '2025-05-10',
+  ssr: process.env.CAPACITOR_LOCAL !== 'true',
 
   devtools: { enabled: false },
 
@@ -37,6 +38,9 @@ export default defineNuxtConfig({
       googleMapsApiKey: process.env.NUXT_PUBLIC_GOOGLE_MAPS_KEY || process.env.NUXT_PUBLIC_GOOGLE_MAPS_API_KEY || '',
       supabaseUrl: process.env.NUXT_PUBLIC_SUPABASE_URL || '',
       supabaseKey: process.env.NUXT_PUBLIC_SUPABASE_KEY || '',
+      capacitorApiBase: process.env.CAPACITOR_LOCAL === 'true'
+        ? (process.env.NUXT_PUBLIC_CAPACITOR_API_BASE || 'https://sm-order-management.vercel.app')
+        : '',
     },
   },
 

@@ -1,0 +1,1 @@
+import{F as e,R as t,b as n,p as r}from"./DN_00SZb.js";import{h as i}from"./fWefhQGx.js";import{t as a}from"./CNs_Ozdc.js";var o={class:`p-8 text-center text-xs text-slate-500`},s=n({__name:`quick`,setup(n){a({layout:`dashboard`});let s=i();return e(()=>{s.replace(`/dashboard/orders/create`)}),(e,n)=>(t(),r(`div`,o,`Redirecting to Create Order...`))}});export{s as default};
