@@ -1,6 +1,8 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: '2025-05-10',
+  ssr: process.env.CAPACITOR_LOCAL !== 'true',
+  ...(process.env.CAPACITOR_LOCAL === 'true' ? { spaLoadingTemplate: 'spa-loading-template.html' } : {}),
 
   devtools: { enabled: false },
 
@@ -37,6 +39,15 @@ export default defineNuxtConfig({
       googleMapsApiKey: process.env.NUXT_PUBLIC_GOOGLE_MAPS_KEY || process.env.NUXT_PUBLIC_GOOGLE_MAPS_API_KEY || '',
       supabaseUrl: process.env.NUXT_PUBLIC_SUPABASE_URL || '',
       supabaseKey: process.env.NUXT_PUBLIC_SUPABASE_KEY || '',
+      capacitorApiBase: process.env.CAPACITOR_LOCAL === 'true'
+        ? (process.env.NUXT_PUBLIC_CAPACITOR_API_BASE || 'https://sm-order-management.vercel.app')
+        : '',
+      capacitorBundleId: process.env.CAPACITOR_LOCAL === 'true'
+        ? (process.env.NUXT_PUBLIC_CAPACITOR_BUNDLE_ID || 'builtin')
+        : '',
+      otaManifestUrl: process.env.CAPACITOR_LOCAL === 'true'
+        ? (process.env.NUXT_PUBLIC_OTA_MANIFEST_URL || 'https://github.com/Hardik-24/sm-order-management/releases/download/ota-latest/version.json')
+        : '',
     },
   },
 

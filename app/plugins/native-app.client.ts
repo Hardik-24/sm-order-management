@@ -43,15 +43,36 @@ export default defineNuxtPlugin(() => {
       }
     }
 
-  // 2. Hide Native Splash Screen cleanly after Nuxt has hydrated
+  // 2. Hide Native Splash Screen cleanly after first page renders (with safety fallback)
   if (SplashScreen) {
     try {
-      setTimeout(() => {
-        SplashScreen.hide()
-      }, 150)
+      let splashHidden = false
+      const hideSplash = () => {
+        if (splashHidden) return
+        splashHidden = true
+        try {
+          SplashScreen.hide()
+        } catch (e) {
+          console.warn('SplashScreen hide skipped:', e)
+        }
+      }
+
+      const nuxtApp = useNuxtApp()
+      nuxtApp.hook('page:finish', () => {
+        requestAnimationFrame(() => hideSplash())
+      })
+      setTimeout(hideSplash, 1500)
     } catch (e) {
       console.warn('SplashScreen hide skipped:', e)
     }
+  }
+
+  // 2b. Check for OTA web bundle updates in background (non-blocking)
+  try {
+    const { initOtaCheck } = useOtaUpdate()
+    void initOtaCheck()
+  } catch (e) {
+    console.warn('OTA check skipped:', e)
   }
 
   // 3. Android Hardware Back Button Navigation Handler

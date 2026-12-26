@@ -3,6 +3,7 @@
   <NetworkStatusBanner />
   <MaintenanceOverlay />
   <Snackbar />
+  <OtaUpdateModal />
   <NuxtLayout>
     <NuxtPage />
   </NuxtLayout>
@@ -13,6 +14,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { SpeedInsights } from '@vercel/speed-insights/vue'
 import Snackbar from '~/components/ui/Snackbar.vue'
+import OtaUpdateModal from '~/components/ui/OtaUpdateModal.vue'
 import NetworkStatusBanner from '~/components/ui/NetworkStatusBanner.vue'
 import MaintenanceOverlay from '~/components/ui/MaintenanceOverlay.vue'
 import { useNetworkDiagnostics } from '~/composables/useNetworkDiagnostics'

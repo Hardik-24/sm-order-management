@@ -5,7 +5,6 @@ const config: CapacitorConfig = {
   appName: 'SM Flow',
   webDir: 'dist',
   server: {
-    url: 'https://sm-order-management.vercel.app',
     errorPath: 'offline.html',
     cleartext: true,
     androidScheme: 'https',
@@ -33,6 +32,11 @@ const config: CapacitorConfig = {
     PushNotifications: {
       presentationOptions: ['badge', 'sound', 'alert'],
       iconColor: '#053d77'
+    },
+    LiveUpdate: {
+      readyTimeout: 10000,
+      autoDeleteBundles: true,
+      autoBlockRolledBackBundles: true
     }
   }
 };
