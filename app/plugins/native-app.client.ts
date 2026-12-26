@@ -48,7 +48,7 @@ export default defineNuxtPlugin(() => {
     try {
       setTimeout(() => {
         SplashScreen.hide()
-      }, 500)
+      }, 150)
     } catch (e) {
       console.warn('SplashScreen hide skipped:', e)
     }
