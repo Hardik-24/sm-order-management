@@ -2,7 +2,7 @@ const http = require('http');
 const { PrismaClient } = require('@prisma/client');
 try { require('dotenv').config(); } catch (_) {}
 
-const directUrl = process.env.DIRECT_URL || process.env.DATABASE_URL || "postgresql://dbmasteruser:S%3C%23di6e+-cKbgt-x(c%3E1Wr%5D2V%7D1%3BTw&I@ls-bc166563600f801980eefb4b2cae40355e41c0e3.cpc06moi0bsu.ap-south-1.rds.amazonaws.com:5432/dbmaster?sslmode=require";
+const directUrl = process.env.DIRECT_URL || process.env.DATABASE_URL || "postgresql://dbmasteruser:S%3C%23di6e+-cKbgt-x(c%3E1Wr%5D2V%7D1%3BTw&I@ls-bc166563600f801980eefb4b2cae40355e41c0e3.cpc06moi0bsu.ap-south-1.rds.amazonaws.com:5432/dbmaster?sslmode=require&sslaccept=accept_invalid_certs";
 const prisma = new PrismaClient({
   datasources: { db: { url: directUrl } }
 });
