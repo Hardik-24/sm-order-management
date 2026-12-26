@@ -2,7 +2,13 @@
 export default defineNuxtConfig({
   compatibilityDate: '2025-05-10',
   ssr: process.env.CAPACITOR_LOCAL !== 'true',
-  ...(process.env.CAPACITOR_LOCAL === 'true' ? { spaLoadingTemplate: 'spa-loading-template.html' } : {}),
+  spaLoadingTemplate: process.env.CAPACITOR_LOCAL === 'true'
+    ? 'spa-loading-template.html'
+    : 'spa-loading-template-web.html',
+  routeRules: {
+    '/dashboard/**': { ssr: false },
+    '/driver/**': { ssr: false },
+  },
 
   devtools: { enabled: false },
 
