@@ -230,7 +230,7 @@ $list | ConvertTo-Json -Compress
 
 async function runSync() {
   console.log("==================================================================");
-  console.log("   SYNC BUSY DATABASE (COMP0010) ---> SUPABASE POSTGRESQL");
+  console.log("   SYNC BUSY DATABASE (COMP0010) ---> AWS LIGHTSAIL POSTGRESQL");
   console.log("   [Script v2.1 - Diff-Sync + Low-RAM]");
   console.log("==================================================================");
   const startTime = Date.now();
@@ -1076,9 +1076,9 @@ async function runSync() {
   console.log("\n==================================================================");
   console.log(`   SYNC FINISHED IN ${durationSec} SECONDS! [Script v2.1]`);
   console.log("==================================================================");
-  console.log(`- Total Categories in Supabase: ${totalCategories}`);
-  console.log(`- Total Products in Supabase:   ${totalProducts} (${productsWithStock} with non-zero stock)`);
-  console.log(`- Total Customers in Supabase:  ${totalCustomers}`);
+  console.log(`- Total Categories in AWS DB: ${totalCategories}`);
+  console.log(`- Total Products in AWS DB:   ${totalProducts} (${productsWithStock} with non-zero stock)`);
+  console.log(`- Total Customers in AWS DB:  ${totalCustomers}`);
   console.log("\nSpot-check verification:");
   testItems.forEach(item => {
     console.log(`   * ${item.name}: Stock = ${item.stock}, Price = ₹${item.price}`);
