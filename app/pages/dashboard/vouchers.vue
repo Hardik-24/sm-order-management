@@ -479,21 +479,22 @@
 
     <!-- Line Items Slide-Over Drawer / Modal (Matching OrderDetailPanel.vue:1034-1644 exact width & font sizes) -->
     <Teleport to="body">
-      <div
-        v-if="isDrawerOpen"
-        class="fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:inset-0 z-[500] overflow-hidden"
-        @keydown.escape="closeVoucherDrawer"
-      >
-        <!-- Backdrop -->
+      <Transition name="drawer-slide" :duration="240">
         <div
-          ref="drawerBackdropRef"
-          @click="closeVoucherDrawer"
-          class="absolute inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity duration-300"
-        ></div>
+          v-if="isDrawerOpen"
+          class="fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:inset-0 z-[500] overflow-hidden"
+          @keydown.escape="closeVoucherDrawer"
+        >
+          <!-- Backdrop -->
+          <div
+            ref="drawerBackdropRef"
+            @click="closeVoucherDrawer"
+            class="drawer-backdrop absolute inset-0 bg-black/40"
+          ></div>
 
-        <!-- Slide-over Panel (Matching OrderDetailPanel.vue:1036 standard width: sm:max-w-[500px] md:max-w-[540px]) -->
-        <div class="absolute inset-y-0 right-0 max-w-full flex w-full justify-end">
-          <div ref="drawerPanelRef" class="w-full sm:max-w-[500px] md:max-w-[540px] bg-white shadow-2xl border-l border-gray-200/80 flex flex-col h-full overflow-hidden">
+          <!-- Slide-over Panel (Matching OrderDetailPanel.vue:1036 standard width: sm:max-w-[500px] md:max-w-[540px]) -->
+          <div class="absolute inset-y-0 right-0 max-w-full flex w-full justify-end pointer-events-none">
+            <div ref="drawerPanelRef" class="drawer-panel pointer-events-auto w-full sm:max-w-[500px] md:max-w-[540px] bg-white shadow-2xl border-l border-gray-200/80 flex flex-col h-full overflow-hidden">
             <!-- 1. Drawer Header (Matching OrderDetailPanel.vue:1043-1110) -->
             <div class="px-5 sm:px-6 py-3.5 border-b border-gray-200/80 flex items-center justify-between bg-white flex-shrink-0 z-10">
               <div class="flex items-center gap-2 flex-wrap min-w-0">
@@ -566,13 +567,27 @@
                 v-if="activeTab === 'sales'" 
                 class="bg-white rounded-2xl border border-gray-200/90 shadow-xs overflow-hidden"
               >
-                <!-- Loading State while cost intelligence runs -->
-                <div v-if="isLoadingDetail && !voucherProfitability" class="p-4 flex items-center justify-center gap-2 text-xs text-gray-500">
-                  <Loader2 class="w-4 h-4 animate-spin text-[#1b3b5f]" />
-                  <span>Loading cost & profit breakdown...</span>
-                </div>
+                <Transition name="content-fade" mode="out-in">
+                  <!-- Shimmer Skeleton State while cost intelligence runs -->
+                  <div v-if="isLoadingDetail && !voucherProfitability" key="vch-profit-loading" class="p-4 space-y-3">
+                    <div class="flex items-center justify-between gap-3">
+                      <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl skeleton-shimmer shrink-0" />
+                        <div class="space-y-1.5">
+                          <div class="h-3 w-28 skeleton-shimmer rounded" />
+                          <div class="h-5 w-24 skeleton-shimmer rounded" />
+                        </div>
+                      </div>
+                      <div class="h-6 w-16 skeleton-shimmer rounded-full" />
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 pt-2 border-t border-gray-100">
+                      <div class="h-8 skeleton-shimmer rounded" />
+                      <div class="h-8 skeleton-shimmer rounded" />
+                      <div class="h-8 skeleton-shimmer rounded" />
+                    </div>
+                  </div>
 
-                <template v-else>
+                  <div v-else key="vch-profit-loaded">
                   <!-- 1. Primary Highlight Banner (Estimated Profit) -->
                   <div 
                     class="p-4 transition-colors"
@@ -657,7 +672,8 @@
                       </span>
                     </div>
                   </div>
-                </template>
+                  </div>
+                </Transition>
               </div>
 
               <!-- For Purchases: Normal 3 KPI Cards -->
@@ -848,9 +864,10 @@
                 Close
               </button>
             </div>
+            </div>
           </div>
         </div>
-      </div>
+      </Transition>
     </Teleport>
   </div>
 </template>
@@ -1167,9 +1184,6 @@ async function openVoucherDrawer(voucher: any) {
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', onDrawerKeydown, true)
   }
-  nextTick(() => {
-    animateModalOpen(drawerPanelRef.value, drawerBackdropRef.value, { duration: 0.28 })
-  })
 
   // Fetch profitability & purchase enrichment for sales vouchers
   const vchIdentifier = voucher.voucherNo || voucher.id
@@ -1269,3 +1283,53 @@ onMounted(() => {
   }
 })
 </script>
+
+<style scoped>
+.drawer-slide-enter-active .drawer-backdrop,
+.drawer-slide-leave-active .drawer-backdrop {
+  transition: opacity 200ms ease;
+}
+.drawer-slide-enter-from .drawer-backdrop,
+.drawer-slide-leave-to .drawer-backdrop {
+  opacity: 0;
+}
+
+.drawer-slide-enter-active .drawer-panel,
+.drawer-slide-leave-active .drawer-panel {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.drawer-slide-enter-from .drawer-panel,
+.drawer-slide-leave-to .drawer-panel {
+  transform: translate3d(100%, 0, 0);
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #eceae4 25%, #f6f4ef 50%, #eceae4 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.25s infinite linear;
+}
+
+@keyframes skeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.content-fade-enter-active {
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.content-fade-leave-active {
+  transition: opacity 90ms ease-out;
+}
+.content-fade-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+.content-fade-leave-to {
+  opacity: 0;
+}
+</style>
