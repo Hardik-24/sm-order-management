@@ -859,6 +859,9 @@ watch(() => props.isOpen, async (open) => {
     tabScrollPositions.value = {}
     if (drawerBodyRef.value) drawerBodyRef.value.scrollTop = 0
     if (props.orderId) {
+      if (order.value?.id !== props.orderId) {
+        order.value = null
+      }
       await fetchOrder(props.orderId)
     }
   } else {
@@ -878,6 +881,7 @@ watch(() => props.orderId, async (newId) => {
       tabScrollPositions.value = {}
       if (drawerBodyRef.value) drawerBodyRef.value.scrollTop = 0
     }
+    order.value = null
     await fetchOrder(newId)
   }
 })
@@ -2396,18 +2400,19 @@ onUnmounted(() => {
   </Teleport>
 
   <Teleport to="body">
-    <div v-if="isOpen" class="fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:inset-0 z-[500] overflow-hidden pointer-events-none flex justify-end" data-modal-container="order-detail-panel">
-      <div class="absolute inset-0 bg-black/35 md:bg-black/30 md:backdrop-blur-[2px] pointer-events-auto transition-opacity" @click="closePanel" data-modal-backdrop="true"></div>
-      
-      <div 
-        class="relative z-10 max-w-full w-full bg-white shadow-2xl pointer-events-auto flex flex-col h-full overflow-hidden transform transition-all duration-300 border-l border-gray-200/80 ml-auto"
-        :class="context === 'packing' ? 'sm:max-w-[760px] md:max-w-[880px] lg:max-w-[960px] xl:max-w-[1020px]' : 'sm:max-w-[680px] md:max-w-[760px] lg:max-w-[840px] xl:max-w-[880px]'"
-      >
-        <LoadingTopBar :loading="isLoading || isSilentRefreshing" />
-      
-      <template v-if="order">
-        <!-- Loading Overlay (only for blocking loads, silent refresh stays unobstructed) -->
-        <div v-if="isLoading && !isSilentRefreshing" class="absolute inset-0 bg-white/20 backdrop-blur-[1px] z-50 pointer-events-none transition-opacity duration-200"></div>
+    <Transition name="drawer-slide" :duration="240">
+      <div v-if="isOpen" class="fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:inset-0 z-[500] overflow-hidden pointer-events-none flex justify-end" data-modal-container="order-detail-panel">
+        <div class="drawer-backdrop absolute inset-0 bg-black/35 md:bg-black/30 pointer-events-auto" @click="closePanel" data-modal-backdrop="true"></div>
+        
+        <div 
+          class="drawer-panel relative z-10 max-w-full w-full bg-white shadow-2xl pointer-events-auto flex flex-col h-full overflow-hidden border-l border-gray-200/80 ml-auto"
+          :class="context === 'packing' ? 'sm:max-w-[760px] md:max-w-[880px] lg:max-w-[960px] xl:max-w-[1020px]' : 'sm:max-w-[680px] md:max-w-[760px] lg:max-w-[840px] xl:max-w-[880px]'"
+        >
+          <LoadingTopBar :loading="isLoading || isSilentRefreshing" />
+        
+        <template v-if="order">
+          <!-- Subtle non-blurring overlay during blocking refresh -->
+          <div v-if="isLoading && !isSilentRefreshing" class="absolute inset-0 bg-white/35 z-50 pointer-events-none transition-opacity duration-150"></div>
 
         <!-- 1. Header Bar: Title & Action Controls -->
         <!-- Mobile Header Bar (<sm): 4-Line Structured Stack -->
@@ -4787,57 +4792,60 @@ onUnmounted(() => {
         </div>
       </template>
       
-      <!-- Skeleton State (Shown during initial fetch) -->
+      <!-- Shimmer Skeleton State (Shown during initial fetch) -->
       <template v-else-if="isLoading">
-        <div class="h-full flex flex-col w-full relative">
-          <!-- Loading Overlay (Visible against the skeleton) -->
-          <div class="absolute inset-0 bg-white/40 backdrop-blur-[2px] z-50 pointer-events-auto animate-pulse transition-all duration-300"></div>
-          
+        <div class="h-full flex flex-col w-full bg-white">
           <!-- Header Skeleton -->
-          <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-white flex-shrink-0">
+          <div class="px-5 py-4 border-b border-gray-200 flex items-center justify-between bg-white flex-shrink-0">
             <div class="flex items-center gap-3">
-              <div class="h-6 w-32 bg-gray-200 rounded"></div>
-              <div class="h-5 w-20 bg-gray-200 rounded-full"></div>
+              <div class="h-6 w-36 skeleton-shimmer rounded-md"></div>
+              <div class="h-5 w-20 skeleton-shimmer rounded-full"></div>
             </div>
-            <div class="h-6 w-6 bg-gray-200 rounded"></div>
+            <button
+              type="button"
+              @click="closePanel"
+              class="p-1.5 text-gray-400 hover:text-gray-600 rounded-lg"
+              aria-label="Close"
+            >
+              <X class="w-5 h-5" />
+            </button>
           </div>
 
           <!-- Tabs Skeleton -->
-          <div class="border-b border-gray-200 bg-gray-50 flex-shrink-0">
-            <div class="flex gap-6 px-6 pt-2">
-              <div class="h-8 w-16 bg-gray-200 border-b-2 border-transparent"></div>
-              <div class="h-8 w-20 bg-gray-200 border-b-2 border-transparent"></div>
+          <div class="border-b border-gray-200 bg-gray-50/70 flex-shrink-0">
+            <div class="flex gap-5 px-5 py-2.5">
+              <div class="h-5 w-20 skeleton-shimmer rounded"></div>
+              <div class="h-5 w-20 skeleton-shimmer rounded"></div>
+              <div class="h-5 w-24 skeleton-shimmer rounded"></div>
             </div>
           </div>
 
           <!-- Body Skeleton -->
-          <div class="flex-1 overflow-y-auto p-6 space-y-8 bg-white">
-            <div class="space-y-4">
-              <div class="h-4 bg-gray-200 rounded w-1/4"></div>
-              <div class="h-4 bg-gray-200 rounded w-1/2"></div>
-              <div class="h-4 bg-gray-200 rounded w-1/3"></div>
+          <div class="flex-1 overflow-y-auto p-5 space-y-6 bg-[#faf8f5]">
+            <div class="bg-white rounded-xl border border-gray-200/80 p-4 space-y-3">
+              <div class="h-3.5 skeleton-shimmer rounded w-28"></div>
+              <div class="h-4 skeleton-shimmer rounded w-3/5"></div>
+              <div class="h-3.5 skeleton-shimmer rounded w-2/5"></div>
             </div>
-            
-            <div class="space-y-4 pt-4 border-t border-gray-100">
-              <div class="h-4 bg-gray-200 rounded w-1/5"></div>
-              <div class="h-4 bg-gray-200 rounded w-3/4"></div>
-              <div class="h-4 bg-gray-200 rounded w-2/3"></div>
-              <div class="h-4 bg-gray-200 rounded w-1/2"></div>
-            </div>
-            
-            <div class="space-y-4 pt-4 border-t border-gray-100">
-              <div v-for="i in 3" :key="i" class="flex gap-4">
-                <div class="h-4 bg-gray-200 rounded w-full"></div>
-                <div class="h-4 bg-gray-200 rounded w-24"></div>
-                <div class="h-4 bg-gray-200 rounded w-16"></div>
+
+            <div class="bg-white rounded-xl border border-gray-200/80 p-4 space-y-3.5">
+              <div class="h-3.5 skeleton-shimmer rounded w-24"></div>
+              <div v-for="i in 4" :key="i" class="flex items-center justify-between gap-4 pt-2 border-t border-gray-100">
+                <div class="space-y-2 flex-1">
+                  <div class="h-3.5 skeleton-shimmer rounded w-3/4"></div>
+                  <div class="h-3 skeleton-shimmer rounded w-1/3"></div>
+                </div>
+                <div class="h-4 skeleton-shimmer rounded w-14 shrink-0"></div>
+                <div class="h-4 skeleton-shimmer rounded w-16 shrink-0"></div>
               </div>
             </div>
           </div>
         </div>
       </template>
 
+      </div>
     </div>
-  </div>
+    </Transition>
   </Teleport>
 
   <!-- Edit Order Modal -->
@@ -6293,3 +6301,39 @@ onUnmounted(() => {
       </div>
     </Teleport>
 </template>
+
+<style scoped>
+.drawer-slide-enter-active .drawer-backdrop,
+.drawer-slide-leave-active .drawer-backdrop {
+  transition: opacity 200ms ease;
+}
+.drawer-slide-enter-from .drawer-backdrop,
+.drawer-slide-leave-to .drawer-backdrop {
+  opacity: 0;
+}
+
+.drawer-slide-enter-active .drawer-panel,
+.drawer-slide-leave-active .drawer-panel {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.drawer-slide-enter-from .drawer-panel,
+.drawer-slide-leave-to .drawer-panel {
+  transform: translate3d(100%, 0, 0);
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #eceae4 25%, #f6f4ef 50%, #eceae4 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.25s infinite linear;
+}
+
+@keyframes skeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+</style>
