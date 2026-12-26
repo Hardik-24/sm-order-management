@@ -21,14 +21,17 @@
           </div>
 
           <h3 class="text-lg font-semibold tracking-tight text-slate-900">
-            {{ isDownloading ? 'Updating SM Flow...' : 'App Update Available' }}
+            {{ isDownloading ? 'Updating SM Flow...' : (requiresApkUpdate ? 'New APK Install Required' : 'App Update Available') }}
           </h3>
 
           <p class="mt-1 text-xs font-medium text-slate-500">
             Version {{ availableUpdate.version }}
           </p>
 
-          <p v-if="availableUpdate.notes && !isDownloading" class="mt-3 text-sm text-slate-600 leading-relaxed">
+          <p v-if="requiresApkUpdate" class="mt-3 text-sm text-slate-600 leading-relaxed">
+            This update includes native Android changes and requires installing the latest APK.
+          </p>
+          <p v-else-if="availableUpdate.notes && !isDownloading" class="mt-3 text-sm text-slate-600 leading-relaxed">
             {{ availableUpdate.notes }}
           </p>
 
@@ -50,7 +53,17 @@
           </p>
 
           <div v-if="!isDownloading" class="mt-6 flex flex-col gap-2.5">
+            <a
+              v-if="requiresApkUpdate"
+              :href="availableUpdate.apkUrl || 'https://github.com/Hardik-24/sm-order-management/releases/download/latest-apk/SM-Flow.apk'"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="w-full rounded-xl bg-[#053d77] hover:bg-[#042f5c] px-4 py-3 text-sm font-semibold text-white shadow-md shadow-[#053d77]/20 active:scale-[0.98] transition text-center block"
+            >
+              Download New APK
+            </a>
             <button
+              v-else
               type="button"
               class="w-full rounded-xl bg-[#053d77] hover:bg-[#042f5c] px-4 py-3 text-sm font-semibold text-white shadow-md shadow-[#053d77]/20 active:scale-[0.98] transition"
               @click="applyUpdate"
@@ -82,6 +95,7 @@ const {
   isDownloading,
   downloadProgress,
   updateError,
+  requiresApkUpdate,
   applyUpdate,
   dismissUpdate,
 } = useOtaUpdate()

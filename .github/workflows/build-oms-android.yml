@@ -95,6 +95,9 @@ jobs:
             const fs = require("fs");
             const { execSync } = require("child_process");
             const rawMsg = execSync("git log -1 --pretty=%s").toString().trim();
+            const gradle = fs.readFileSync("oms_mobile_app/android/app/build.gradle", "utf8");
+            const vcMatch = gradle.match(/versionCode\s+(\d+)/);
+            const minApkBuild = vcMatch ? Number(vcMatch[1]) : 4;
             const customMatch = rawMsg.match(/\[notes:\s*([^\]]+)\]/i);
             let notes;
             if (customMatch) {
@@ -110,6 +113,8 @@ jobs:
               url: `https://github.com/Hardik-24/sm-order-management/releases/download/ota-latest/${process.env.ZIP_NAME}`,
               checksum: process.env.CHECKSUM,
               mandatory: process.env.MANDATORY === "true",
+              minApkBuild,
+              apkUrl: "https://github.com/Hardik-24/sm-order-management/releases/download/latest-apk/SM-Flow.apk",
               notes
             };
             fs.writeFileSync("version.json", JSON.stringify(manifest, null, 2));

@@ -5,6 +5,8 @@ export interface OtaManifest {
   checksum?: string
   mandatory?: boolean
   notes?: string
+  minApkBuild?: number
+  apkUrl?: string
 }
 
 export const useOtaUpdate = () => {
@@ -14,6 +16,7 @@ export const useOtaUpdate = () => {
   const downloadProgress = useState<number>('ota_download_progress', () => 0)
   const updateError = useState<string>('ota_update_error', () => '')
   const dismissedThisSession = useState<boolean>('ota_dismissed_session', () => false)
+  const requiresApkUpdate = useState<boolean>('ota_requires_apk_update', () => false)
   const currentVersionLabel = useState<string>('ota_current_version_label', () => {
     const config = useRuntimeConfig()
     if (import.meta.client) {
@@ -107,6 +110,21 @@ export const useOtaUpdate = () => {
         } catch {}
       }
 
+      if (manifest.minApkBuild) {
+        try {
+          const cap = (window as any).Capacitor
+          const info = await cap?.Plugins?.App?.getInfo?.()
+          const installedBuild = Number(info?.build || 0)
+          if (installedBuild > 0 && installedBuild < Number(manifest.minApkBuild)) {
+            requiresApkUpdate.value = true
+            availableUpdate.value = manifest
+            isModalVisible.value = true
+            return
+          }
+        } catch {}
+      }
+      requiresApkUpdate.value = false
+
       if (manifest.bundleId !== activeBundleId) {
         availableUpdate.value = manifest
         isModalVisible.value = true
@@ -181,6 +199,7 @@ export const useOtaUpdate = () => {
     isDownloading,
     downloadProgress,
     updateError,
+    requiresApkUpdate,
     currentVersionLabel,
     initOtaCheck,
     applyUpdate,
