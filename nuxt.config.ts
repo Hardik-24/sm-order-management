@@ -48,6 +48,8 @@ export default defineNuxtConfig({
       otaManifestUrl: process.env.CAPACITOR_LOCAL === 'true'
         ? (process.env.NUXT_PUBLIC_OTA_MANIFEST_URL || 'https://github.com/Hardik-24/sm-order-management/releases/download/ota-latest/version.json')
         : '',
+      appVersion: process.env.NUXT_PUBLIC_APP_VERSION
+        || (process.env.VERCEL_GIT_COMMIT_SHA ? `Web (${process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7)})` : 'Web Live'),
     },
   },
 

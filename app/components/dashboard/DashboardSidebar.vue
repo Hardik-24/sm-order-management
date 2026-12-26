@@ -198,6 +198,9 @@
         <LogOut class="shrink-0 w-4 h-4 text-red-400" />
         <span v-if="!isSidebarCollapsed" class="font-medium whitespace-nowrap text-red-400">Logout</span>
       </button>
+      <div v-if="!isSidebarCollapsed && currentVersionLabel" class="pt-0.5 text-center text-[10px] font-medium text-gray-500 select-text">
+        Version {{ currentVersionLabel }}
+      </div>
     </div>
   </aside>
 
@@ -744,6 +747,9 @@
               <LogOut class="w-4 h-4" />
               <span>Logout</span>
             </button>
+            <div v-if="currentVersionLabel" class="pt-1 text-center text-[10px] font-medium text-gray-500 select-text">
+              Version {{ currentVersionLabel }}
+            </div>
           </div>
         </div>
       </div>
@@ -976,6 +982,7 @@ import gsap from 'gsap'
 
 const route = useRoute()
 const { user, logout, canAccessRoute } = useAuth()
+const { currentVersionLabel } = useOtaUpdate()
 const isSidebarCollapsed = useState('sidebarCollapsed', () => false)
 const isMobileMenuOpen = useState('mobileMenuOpen', () => false)
 

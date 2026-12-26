@@ -14,6 +14,16 @@ export const useOtaUpdate = () => {
   const downloadProgress = useState<number>('ota_download_progress', () => 0)
   const updateError = useState<string>('ota_update_error', () => '')
   const dismissedThisSession = useState<boolean>('ota_dismissed_session', () => false)
+  const currentVersionLabel = useState<string>('ota_current_version_label', () => {
+    const config = useRuntimeConfig()
+    if (import.meta.client) {
+      try {
+        const savedVer = localStorage.getItem('sm_flow_ota_version')
+        if (savedVer) return savedVer
+      } catch {}
+    }
+    return String(config.public.appVersion || '')
+  })
 
   function getLiveUpdatePlugin(): any | null {
     if (typeof window === 'undefined') return null
@@ -81,6 +91,22 @@ export const useOtaUpdate = () => {
       const current = await LiveUpdate.getCurrentBundle().catch(() => ({ bundleId: null }))
       const activeBundleId = current?.bundleId || String(config.public.capacitorBundleId || 'builtin')
 
+      if (current?.bundleId) {
+        try {
+          const savedBundleId = localStorage.getItem('sm_flow_ota_bundle_id')
+          const savedVersion = localStorage.getItem('sm_flow_ota_version')
+          if (savedBundleId === current.bundleId && savedVersion) {
+            currentVersionLabel.value = savedVersion
+          }
+        } catch {}
+      } else {
+        currentVersionLabel.value = String(config.public.appVersion || '')
+        try {
+          localStorage.removeItem('sm_flow_ota_bundle_id')
+          localStorage.removeItem('sm_flow_ota_version')
+        } catch {}
+      }
+
       if (manifest.bundleId !== activeBundleId) {
         availableUpdate.value = manifest
         isModalVisible.value = true
@@ -125,6 +151,11 @@ export const useOtaUpdate = () => {
       })
 
       downloadProgress.value = 100
+      try {
+        localStorage.setItem('sm_flow_ota_bundle_id', manifest.bundleId)
+        localStorage.setItem('sm_flow_ota_version', manifest.version)
+        currentVersionLabel.value = manifest.version
+      } catch {}
       await LiveUpdate.setNextBundle({ bundleId: manifest.bundleId })
       await LiveUpdate.reload()
     } catch (err: any) {
@@ -150,6 +181,7 @@ export const useOtaUpdate = () => {
     isDownloading,
     downloadProgress,
     updateError,
+    currentVersionLabel,
     initOtaCheck,
     applyUpdate,
     dismissUpdate,
