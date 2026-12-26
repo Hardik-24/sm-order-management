@@ -55,7 +55,7 @@ jobs:
           cache: 'npm'
 
       - name: Install Root Dependencies
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Prepare Bundle Metadata
         id: meta
@@ -162,7 +162,7 @@ jobs:
 
       - name: Install Mobile Dependencies
         working-directory: ./oms_mobile_app
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Sync Android Platform
         working-directory: ./oms_mobile_app
