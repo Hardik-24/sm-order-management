@@ -46,7 +46,7 @@ export default defineNuxtConfig({
         ? (process.env.NUXT_PUBLIC_CAPACITOR_BUNDLE_ID || 'builtin')
         : '',
       otaManifestUrl: process.env.CAPACITOR_LOCAL === 'true'
-        ? (process.env.NUXT_PUBLIC_OTA_MANIFEST_URL || 'https://github.com/Hardik-24/sm-order-management/releases/download/ota-test/version.json')
+        ? (process.env.NUXT_PUBLIC_OTA_MANIFEST_URL || 'https://github.com/Hardik-24/sm-order-management/releases/download/ota-latest/version.json')
         : '',
     },
   },
