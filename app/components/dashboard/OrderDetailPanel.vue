@@ -2410,7 +2410,8 @@ onUnmounted(() => {
         >
           <LoadingTopBar :loading="isLoading || isSilentRefreshing" />
         
-        <template v-if="order">
+        <Transition name="content-fade" mode="out-in">
+        <div v-if="order" key="order" class="flex-1 min-h-0 flex flex-col w-full overflow-hidden relative">
           <!-- Subtle non-blurring overlay during blocking refresh -->
           <div v-if="isLoading && !isSilentRefreshing" class="absolute inset-0 bg-white/35 z-50 pointer-events-none transition-opacity duration-150"></div>
 
@@ -4790,11 +4791,10 @@ onUnmounted(() => {
             </template>
           </div>
         </div>
-      </template>
+        </div>
       
       <!-- Shimmer Skeleton State (Shown during initial fetch) -->
-      <template v-else-if="isLoading">
-        <div class="h-full flex flex-col w-full bg-white">
+        <div v-else-if="isLoading" key="skeleton" class="flex-1 min-h-0 flex flex-col w-full bg-white overflow-hidden">
           <!-- Header Skeleton -->
           <div class="px-5 py-4 border-b border-gray-200 flex items-center justify-between bg-white flex-shrink-0">
             <div class="flex items-center gap-3">
@@ -4841,7 +4841,7 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
-      </template>
+        </Transition>
 
       </div>
     </div>
@@ -6335,5 +6335,19 @@ onUnmounted(() => {
   100% {
     background-position: -200% 0;
   }
+}
+
+.content-fade-enter-active {
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.content-fade-leave-active {
+  transition: opacity 90ms ease-out;
+}
+.content-fade-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+.content-fade-leave-to {
+  opacity: 0;
 }
 </style>
