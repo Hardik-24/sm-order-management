@@ -1060,7 +1060,6 @@ const fetchOrder = async (id: string, silent = false) => {
   try {
     const data = await $fetch<Order>(`/api/orders/${id}`)
     order.value = data
-    emit('updated', data)
     hasPackingChanges.value = false
     packingForm.value = {
       status: data.packingStatus?.status || 'PENDING',
