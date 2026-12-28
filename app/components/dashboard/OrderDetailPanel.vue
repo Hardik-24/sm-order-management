@@ -569,10 +569,96 @@ const isSharingSlip = ref(false)
 const isShareSlipModalOpen = ref(false)
 const shareSlipDataUrl = ref('')
 const shareSlipBlob = ref<Blob | null>(null)
+const shareSlipOrderNumber = ref('')
+const sharingBatchId = ref<string | null>(null)
 
 const isMobileDeviceOrViewport = () => {
   if (typeof window === 'undefined') return false
   return window.innerWidth < 768 || window.matchMedia?.('(pointer: coarse)').matches
+}
+
+const shareSlipImageForOrder = async (o: any, targetApp: 'whatsapp' | '' = 'whatsapp') => {
+  if (!o) return
+  const { blob, dataUrl } = await generateOrderSlipImage(o, formatDateTime)
+  shareSlipBlob.value = blob
+  shareSlipDataUrl.value = dataUrl
+  shareSlipOrderNumber.value = o.orderNumber || 'order-slip'
+
+  const fileName = `${o.orderNumber || 'order-slip'}.png`
+  const custName = String(o.customer?.company || o.customer?.name || o.customerName || '').trim()
+  const urgentPrefix = o.isUrgent && o.overallStatus !== 'CANCELLED' ? '⚡ *URGENT*\n' : ''
+  const caption = custName
+    ? `${urgentPrefix}*Order #${o.orderNumber}* — *${custName}*\nOrder Summary Slip`
+    : `${urgentPrefix}*Order #${o.orderNumber}*\nOrder Summary Slip`
+
+  // 1. Android Capacitor Native Share Bridge
+  const isAndroidApp =
+    typeof window !== 'undefined' && (
+      (window as any).isSiliconOMSApp === true ||
+      !!(window as any).AndroidBridge ||
+      !!(window as any).Capacitor?.Plugins?.OMSBridge ||
+      navigator.userAgent.includes('SiliconOMSApp')
+    )
+
+  if (isAndroidApp) {
+    if ((window as any).Capacitor?.Plugins?.OMSBridge?.shareImage) {
+      await (window as any).Capacitor.Plugins.OMSBridge.shareImage({
+        base64Data: dataUrl,
+        fileName,
+        message: caption,
+        targetApp,
+        phoneNumber: '',
+      })
+      showSaved(targetApp === 'whatsapp' ? 'Opening WhatsApp with order slip...' : 'Opening share sheet with batch slip...')
+      return
+    }
+
+    if ((window as any).AndroidBridge?.shareImage) {
+      ;(window as any).AndroidBridge.shareImage(dataUrl, fileName, caption, targetApp, '')
+      showSaved(targetApp === 'whatsapp' ? 'Opening WhatsApp with order slip...' : 'Opening share sheet with batch slip...')
+      return
+    }
+  }
+
+  const file = new File([blob], fileName, { type: 'image/png' })
+
+  // 2. Standard Web Browser (Web Share API for PNG image)
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function' &&
+    navigator.canShare({ files: [file] })
+  ) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: `Order #${o.orderNumber}`,
+      })
+      return
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return
+    }
+  }
+
+  // 3. Mobile fallback: open slip preview modal
+  if (isMobileDeviceOrViewport()) {
+    isShareSlipModalOpen.value = true
+    return
+  }
+
+  // 4. Desktop: copy PNG directly to clipboard for instant Ctrl+V paste
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      showSaved(targetApp === 'whatsapp' ? 'Order slip image copied — paste in WhatsApp (Ctrl+V)!' : 'Batch order slip image copied to clipboard!')
+      return
+    } catch {
+      // Fall through to simple share modal
+    }
+  }
+
+  // 5. Final fallback: open simple share modal
+  isShareSlipModalOpen.value = true
 }
 
 const shareOrderOnWhatsApp = async () => {
@@ -581,86 +667,7 @@ const shareOrderOnWhatsApp = async () => {
 
   isSharingSlip.value = true
   try {
-    const { blob, dataUrl } = await generateOrderSlipImage(o, formatDateTime)
-    shareSlipBlob.value = blob
-    shareSlipDataUrl.value = dataUrl
-
-    const fileName = `${o.orderNumber || 'order-slip'}.png`
-    const cleanPhone = String(o.customer?.phone || o.customer?.mobile || '').replace(/[^0-9]/g, '')
-    const custName = String(o.customer?.company || o.customer?.name || (o as any).customerName || '').trim()
-    const urgentPrefix = o.isUrgent && o.overallStatus !== 'CANCELLED' ? '⚡ *URGENT*\n' : ''
-    const caption = custName
-      ? `${urgentPrefix}*Order #${o.orderNumber}* — *${custName}*\nOrder Summary Slip`
-      : `${urgentPrefix}*Order #${o.orderNumber}*\nOrder Summary Slip`
-
-    // 1. Android Capacitor Native Share Bridge (same bridge used by QuotationModal — opens WhatsApp directly with image attached)
-    const isAndroidApp =
-      typeof window !== 'undefined' && (
-        (window as any).isSiliconOMSApp === true ||
-        !!(window as any).AndroidBridge ||
-        !!(window as any).Capacitor?.Plugins?.OMSBridge ||
-        navigator.userAgent.includes('SiliconOMSApp')
-      )
-
-    if (isAndroidApp) {
-      if ((window as any).Capacitor?.Plugins?.OMSBridge?.shareImage) {
-        await (window as any).Capacitor.Plugins.OMSBridge.shareImage({
-          base64Data: dataUrl,
-          fileName,
-          message: caption,
-          targetApp: 'whatsapp',
-          phoneNumber: '',
-        })
-        showSaved('Opening WhatsApp with order slip...')
-        return
-      }
-
-      if ((window as any).AndroidBridge?.shareImage) {
-        ;(window as any).AndroidBridge.shareImage(dataUrl, fileName, caption, 'whatsapp', '')
-        showSaved('Opening WhatsApp with order slip...')
-        return
-      }
-    }
-
-    const file = new File([blob], fileName, { type: 'image/png' })
-
-    // 2. Standard Web Browser (Web Share API for PNG image)
-    if (
-      typeof navigator !== 'undefined' &&
-      typeof navigator.share === 'function' &&
-      typeof navigator.canShare === 'function' &&
-      navigator.canShare({ files: [file] })
-    ) {
-      try {
-        await navigator.share({
-          files: [file],
-          title: `Order #${o.orderNumber}`,
-        })
-        return
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return
-      }
-    }
-
-    // 3. Mobile fallback (e.g. DevTools mobile emulation or non-HTTPS): open simple share modal
-    if (isMobileDeviceOrViewport()) {
-      isShareSlipModalOpen.value = true
-      return
-    }
-
-    // 4. Desktop: copy PNG directly to clipboard for instant Ctrl+V paste in WhatsApp
-    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof ClipboardItem !== 'undefined') {
-      try {
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-        showSaved('Order slip image copied — paste in WhatsApp (Ctrl+V)!')
-        return
-      } catch {
-        // Fall through to simple share modal
-      }
-    }
-
-    // 5. Final fallback: open simple share modal
-    isShareSlipModalOpen.value = true
+    await shareSlipImageForOrder(o, 'whatsapp')
   } catch (err: any) {
     console.error('Failed to share order slip:', err)
     showError('Could not generate order slip image')
@@ -669,10 +676,34 @@ const shareOrderOnWhatsApp = async () => {
   }
 }
 
+const shareBatchSlip = async (batch: any) => {
+  if (!batch?.id || sharingBatchId.value) return
+  sharingBatchId.value = batch.id
+  try {
+    let targetOrder: any = batch.id === order.value?.id ? order.value : null
+    if (!targetOrder) {
+      const fetched = await $fetch<Order>(`/api/orders/${batch.id}`)
+      targetOrder = {
+        ...fetched,
+        customer: fetched?.customer || order.value?.customer,
+        salesPerson: fetched?.salesPerson || order.value?.salesPerson,
+        paymentTerms: fetched?.paymentTerms || order.value?.paymentTerms,
+        deliveryAddress: fetched?.deliveryAddress || order.value?.deliveryAddress,
+      }
+    }
+    await shareSlipImageForOrder(targetOrder, '')
+  } catch (err: any) {
+    console.error('Failed to share batch order slip:', err)
+    showError('Could not generate batch order slip')
+  } finally {
+    sharingBatchId.value = null
+  }
+}
+
 const downloadSlipImage = () => {
-  if (!shareSlipDataUrl.value || !order.value) return
+  if (!shareSlipDataUrl.value || (!order.value && !shareSlipOrderNumber.value)) return
   const link = document.createElement('a')
-  link.download = `${order.value.orderNumber || 'order-slip'}.png`
+  link.download = `${shareSlipOrderNumber.value || order.value?.orderNumber || 'order-slip'}.png`
   link.href = shareSlipDataUrl.value
   link.click()
   showSaved(`Saved ${link.download}`)
@@ -4387,6 +4418,16 @@ onUnmounted(() => {
                       <span class="px-2 py-0.5 text-xs font-bold rounded-md bg-[#1b3b5f]/10 text-[#1b3b5f] border border-[#1b3b5f]/20">
                         Batch {{ b.batchNumber }}
                       </span>
+                      <button
+                        type="button"
+                        @click.stop="shareBatchSlip(b)"
+                        :disabled="sharingBatchId === b.id"
+                        title="Share Batch Order Summary Slip"
+                        class="p-1.5 rounded-lg text-gray-500 hover:text-[#1b3b5f] hover:bg-[#1b3b5f]/10 active:scale-95 transition cursor-pointer disabled:opacity-50"
+                      >
+                        <Loader2 v-if="sharingBatchId === b.id" class="w-3.5 h-3.5 animate-spin text-[#1b3b5f]" />
+                        <Share2 v-else class="w-3.5 h-3.5" />
+                      </button>
                       <span v-if="b.id === order.id" class="px-2 py-0.5 text-[10px] font-bold rounded-md bg-blue-500 text-white">
                         Currently Viewing
                       </span>
