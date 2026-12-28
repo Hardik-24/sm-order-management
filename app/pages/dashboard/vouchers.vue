@@ -479,7 +479,7 @@
 
     <!-- Line Items Slide-Over Drawer / Modal (Matching OrderDetailPanel.vue:1034-1644 exact width & font sizes) -->
     <Teleport to="body">
-      <Transition name="drawer-slide" :duration="240">
+      <Transition name="drawer-slide" :duration="240" @after-enter="onVoucherDrawerAfterEnter" @after-leave="onVoucherDrawerAfterLeave">
         <div
           v-if="isDrawerOpen"
           class="fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:inset-0 z-[500] overflow-hidden"
@@ -560,6 +560,18 @@
 
             <!-- 3. Drawer Body (Scrollable) -->
             <div class="flex-grow overflow-y-auto overscroll-contain bg-gray-50/40 p-3.5 sm:p-5 space-y-3.5">
+              <div v-if="!isDrawerSlideReady" class="space-y-3.5">
+                <div class="bg-white rounded-2xl border border-gray-200/90 p-4 space-y-3">
+                  <div class="h-4 w-36 skeleton-shimmer rounded" />
+                  <div class="h-3.5 w-2/3 skeleton-shimmer rounded" />
+                  <div class="h-3.5 w-1/2 skeleton-shimmer rounded" />
+                </div>
+                <div class="bg-white rounded-2xl border border-gray-200/90 p-4 space-y-3">
+                  <div class="h-4 w-28 skeleton-shimmer rounded" />
+                  <div v-for="i in 3" :key="i" class="h-8 skeleton-shimmer rounded" />
+                </div>
+              </div>
+              <template v-else>
               
               <!-- A. FINANCIAL OVERVIEW CARD (Unified for Sales / Purchases) -->
               <!-- For Sales Vouchers: Clean Profitability & Financial Health Card -->
@@ -852,6 +864,7 @@
                   </div>
                 </div>
               </div>
+              </template>
             </div>
 
             <!-- Drawer Footer (Matching OrderDetailPanel.vue footer) -->
@@ -1168,7 +1181,31 @@ function onDrawerKeydown(e: KeyboardEvent) {
   }
 }
 
+const isDrawerSlideReady = ref(false)
+let voucherSlideTimer: ReturnType<typeof setTimeout> | null = null
+
+function onVoucherDrawerAfterEnter() {
+  if (voucherSlideTimer) {
+    clearTimeout(voucherSlideTimer)
+    voucherSlideTimer = null
+  }
+  isDrawerSlideReady.value = true
+}
+
+function onVoucherDrawerAfterLeave() {
+  if (voucherSlideTimer) {
+    clearTimeout(voucherSlideTimer)
+    voucherSlideTimer = null
+  }
+  isDrawerSlideReady.value = false
+}
+
 async function openVoucherDrawer(voucher: any) {
+  isDrawerSlideReady.value = false
+  if (voucherSlideTimer) clearTimeout(voucherSlideTimer)
+  voucherSlideTimer = setTimeout(() => {
+    isDrawerSlideReady.value = true
+  }, 260)
   voucherProfitability.value = null
   let items = voucher.items
   if (!Array.isArray(items)) {

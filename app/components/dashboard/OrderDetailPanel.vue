@@ -881,10 +881,34 @@ const packingForm = ref({ status: '', items: [] as any[], holdReason: '' })
 const hasPackingChanges = ref(false)
 const isSavingPacking = ref(false)
 
+const isSlideReady = ref(false)
+let slideReadyTimer: ReturnType<typeof setTimeout> | null = null
+
+const onDrawerAfterEnter = () => {
+  if (slideReadyTimer) {
+    clearTimeout(slideReadyTimer)
+    slideReadyTimer = null
+  }
+  isSlideReady.value = true
+}
+
+const onDrawerAfterLeave = () => {
+  if (slideReadyTimer) {
+    clearTimeout(slideReadyTimer)
+    slideReadyTimer = null
+  }
+  isSlideReady.value = false
+}
+
 watch(() => props.isOpen, async (open) => {
   isHeaderMenuOpen.value = false
   isMarginExpanded.value = false
   if (open) {
+    isSlideReady.value = false
+    if (slideReadyTimer) clearTimeout(slideReadyTimer)
+    slideReadyTimer = setTimeout(() => {
+      isSlideReady.value = true
+    }, 260)
     navigationStack.value = []
     activeTab.value = 'DETAILS'
     tabScrollPositions.value = {}
@@ -2431,7 +2455,7 @@ onUnmounted(() => {
   </Teleport>
 
   <Teleport to="body">
-    <Transition name="drawer-slide" :duration="240">
+    <Transition name="drawer-slide" :duration="240" @after-enter="onDrawerAfterEnter" @after-leave="onDrawerAfterLeave">
       <div v-if="isOpen" class="fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:inset-0 z-[500] overflow-hidden pointer-events-none flex justify-end" data-modal-container="order-detail-panel">
         <div class="drawer-backdrop absolute inset-0 bg-black/35 md:bg-black/30 pointer-events-auto" @click="closePanel" data-modal-backdrop="true"></div>
         
@@ -2442,7 +2466,7 @@ onUnmounted(() => {
           <LoadingTopBar :loading="isLoading || isSilentRefreshing" />
         
         <Transition name="content-fade" mode="out-in">
-        <div v-if="order" key="order" class="flex-1 min-h-0 flex flex-col w-full overflow-hidden relative">
+        <div v-if="order && isSlideReady" key="order" class="flex-1 min-h-0 flex flex-col w-full overflow-hidden relative">
           <!-- Subtle non-blurring overlay during blocking refresh -->
           <div v-if="isLoading && !isSilentRefreshing" class="absolute inset-0 bg-white/35 z-50 pointer-events-none transition-opacity duration-150"></div>
 
@@ -4838,8 +4862,8 @@ onUnmounted(() => {
         </div>
         </div>
       
-      <!-- Shimmer Skeleton State (Shown during initial fetch) -->
-        <div v-else-if="isLoading" key="skeleton" class="flex-1 min-h-0 flex flex-col w-full bg-white overflow-hidden">
+      <!-- Shimmer Skeleton State (Shown during slide-in and initial fetch) -->
+        <div v-else-if="isLoading || (order && !isSlideReady)" key="skeleton" class="flex-1 min-h-0 flex flex-col w-full bg-white overflow-hidden">
           <!-- Header Skeleton -->
           <div class="px-5 py-4 border-b border-gray-200 flex items-center justify-between bg-white flex-shrink-0">
             <div class="flex items-center gap-3">
