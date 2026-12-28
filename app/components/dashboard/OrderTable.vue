@@ -442,7 +442,7 @@ const getItemsTotalQuantity = (order: Order) => {
     
     <div class="relative min-h-[200px]">
       <LoadingTopBar :loading="isLoading" />
-      <div v-if="isLoading && orders?.length" class="absolute inset-0 bg-white/30 backdrop-blur-[1px] z-10 pointer-events-none transition-opacity duration-200"></div>
+      <div v-if="isLoading && orders?.length" class="absolute inset-0 bg-white/40 z-10 pointer-events-none transition-opacity duration-150"></div>
 
       <!-- DESKTOP / TABLET VIEW: Redesigned 6-Column Layout with Connected Workflow Pipeline -->
       <div ref="tableScrollRef" class="hidden md:block overflow-x-auto no-scrollbar" style="scrollbar-width: none; -ms-overflow-style: none;">

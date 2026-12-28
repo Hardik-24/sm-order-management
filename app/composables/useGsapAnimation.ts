@@ -61,17 +61,42 @@ export function useGsapAnimation() {
    * Snappy staggered cascading entrance for cards, list items, or table rows
    */
   const animateStagger = (
-    elements: (Element | null)[] | NodeListOf<Element> | string,
+    elements: (Element | null)[] | NodeListOf<Element> | HTMLCollection | string,
     options: { duration?: number; stagger?: number; y?: number; opacity?: number } = {}
   ) => {
-    if (isReducedMotion()) return
+    if (isReducedMotion() || typeof document === 'undefined') return
     const { duration = 0.24, stagger = 0.02, y = 8, opacity = 0 } = options
-    gsap.from(elements, {
+
+    const resolved: Element[] = typeof elements === 'string'
+      ? Array.from(document.querySelectorAll(elements))
+      : Array.from(elements as Iterable<Element | null>).filter((el): el is Element => Boolean(el))
+
+    if (!resolved.length) return
+
+    // For large tables/lists (>8 items), animate the parent container as a single GPU unit
+    // to prevent mobile WebView stutter while keeping small-card stagger crisp.
+    if (resolved.length > 8) {
+      const parent = resolved[0]?.parentElement
+      const target = parent?.tagName === 'TBODY' ? (parent.closest('table') || parent) : (parent || resolved)
+      gsap.killTweensOf(target)
+      gsap.from(target, {
+        y: Math.min(y, 4),
+        opacity,
+        duration: Math.min(duration, 0.18),
+        ease: 'power2.out',
+        force3D: true,
+        clearProps: 'transform,opacity'
+      })
+      return
+    }
+
+    gsap.from(resolved, {
       y,
       opacity,
       duration,
       stagger,
       ease: 'power2.out',
+      force3D: true,
       clearProps: 'transform,opacity'
     })
   }
