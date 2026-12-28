@@ -28,6 +28,12 @@
             Version {{ availableUpdate.version }}
           </p>
 
+          <div v-if="updatesBehindCount > 1 && !isDownloading" class="mt-2 flex justify-center">
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+              {{ updatesBehindCount }} updates behind
+            </span>
+          </div>
+
           <p v-if="requiresApkUpdate" class="mt-3 text-sm text-slate-600 leading-relaxed">
             This update includes native Android changes and requires installing the latest APK.
           </p>
@@ -96,6 +102,7 @@ const {
   downloadProgress,
   updateError,
   requiresApkUpdate,
+  updatesBehindCount,
   applyUpdate,
   dismissUpdate,
 } = useOtaUpdate()

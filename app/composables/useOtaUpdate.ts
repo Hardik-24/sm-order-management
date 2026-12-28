@@ -17,6 +17,7 @@ export const useOtaUpdate = () => {
   const updateError = useState<string>('ota_update_error', () => '')
   const dismissedThisSession = useState<boolean>('ota_dismissed_session', () => false)
   const requiresApkUpdate = useState<boolean>('ota_requires_apk_update', () => false)
+  const updatesBehindCount = useState<number>('ota_updates_behind_count', () => 0)
   const currentVersionLabel = useState<string>('ota_current_version_label', () => {
     const config = useRuntimeConfig()
     if (import.meta.client) {
@@ -27,6 +28,12 @@ export const useOtaUpdate = () => {
     }
     return String(config.public.appVersion || '')
   })
+
+  const extractBuildNumber = (val?: string | null): number | null => {
+    if (!val) return null
+    const m = String(val).match(/(?:bundle-|Build\s*#)(\d+)/i)
+    return m ? Number(m[1]) : null
+  }
 
   function getLiveUpdatePlugin(): any | null {
     if (typeof window === 'undefined') return null
@@ -126,6 +133,12 @@ export const useOtaUpdate = () => {
       requiresApkUpdate.value = false
 
       if (manifest.bundleId !== activeBundleId) {
+        const currentBuild = extractBuildNumber(activeBundleId) ?? extractBuildNumber(currentVersionLabel.value)
+        const latestBuild = extractBuildNumber(manifest.bundleId) ?? extractBuildNumber(manifest.version)
+        updatesBehindCount.value =
+          currentBuild && latestBuild && latestBuild > currentBuild
+            ? latestBuild - currentBuild
+            : 0
         availableUpdate.value = manifest
         isModalVisible.value = true
       }
@@ -200,6 +213,7 @@ export const useOtaUpdate = () => {
     downloadProgress,
     updateError,
     requiresApkUpdate,
+    updatesBehindCount,
     currentVersionLabel,
     initOtaCheck,
     applyUpdate,

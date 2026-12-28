@@ -559,19 +559,20 @@
             </div>
 
             <!-- 3. Drawer Body (Scrollable) -->
-            <div class="flex-grow overflow-y-auto overscroll-contain bg-gray-50/40 p-3.5 sm:p-5 space-y-3.5">
-              <div v-if="!isDrawerSlideReady" class="space-y-3.5">
-                <div class="bg-white rounded-2xl border border-gray-200/90 p-4 space-y-3">
-                  <div class="h-4 w-36 skeleton-shimmer rounded" />
-                  <div class="h-3.5 w-2/3 skeleton-shimmer rounded" />
-                  <div class="h-3.5 w-1/2 skeleton-shimmer rounded" />
+            <div class="flex-grow overflow-y-auto overscroll-contain bg-gray-50/40 p-3.5 sm:p-5">
+              <Transition name="content-fade" mode="out-in">
+                <div v-if="!isDrawerSlideReady" key="vch-slide-skeleton" class="space-y-3.5">
+                  <div class="bg-white rounded-2xl border border-gray-200/90 p-4 space-y-3">
+                    <div class="h-4 w-36 skeleton-shimmer rounded" />
+                    <div class="h-3.5 w-2/3 skeleton-shimmer rounded" />
+                    <div class="h-3.5 w-1/2 skeleton-shimmer rounded" />
+                  </div>
+                  <div class="bg-white rounded-2xl border border-gray-200/90 p-4 space-y-3">
+                    <div class="h-4 w-28 skeleton-shimmer rounded" />
+                    <div v-for="i in 3" :key="i" class="h-8 skeleton-shimmer rounded" />
+                  </div>
                 </div>
-                <div class="bg-white rounded-2xl border border-gray-200/90 p-4 space-y-3">
-                  <div class="h-4 w-28 skeleton-shimmer rounded" />
-                  <div v-for="i in 3" :key="i" class="h-8 skeleton-shimmer rounded" />
-                </div>
-              </div>
-              <template v-else>
+                <div v-else key="vch-body" class="space-y-3.5">
               
               <!-- A. FINANCIAL OVERVIEW CARD (Unified for Sales / Purchases) -->
               <!-- For Sales Vouchers: Clean Profitability & Financial Health Card -->
@@ -864,7 +865,8 @@
                   </div>
                 </div>
               </div>
-              </template>
+                </div>
+              </Transition>
             </div>
 
             <!-- Drawer Footer (Matching OrderDetailPanel.vue footer) -->
@@ -1198,6 +1200,9 @@ function onVoucherDrawerAfterLeave() {
     voucherSlideTimer = null
   }
   isDrawerSlideReady.value = false
+  selectedVoucher.value = null
+  voucherProfitability.value = null
+  isLoadingDetail.value = false
 }
 
 async function openVoucherDrawer(voucher: any) {
@@ -1248,9 +1253,6 @@ async function openVoucherDrawer(voucher: any) {
 
 function closeVoucherDrawer() {
   isDrawerOpen.value = false
-  selectedVoucher.value = null
-  voucherProfitability.value = null
-  isLoadingDetail.value = false
   if (route.query.voucherNo) {
     const q = { ...route.query }
     delete q.voucherNo

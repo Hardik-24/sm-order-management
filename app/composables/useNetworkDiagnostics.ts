@@ -14,6 +14,7 @@ const activeRequestCount = ref<number>(0)
 let longRequestTimer: any = null
 let reconnectedTimer: any = null
 let recoveryPollingTimer: any = null
+let offlineDebounceTimer: any = null
 let isProbingRecovery = false
 let isInitialized = false
 
@@ -68,7 +69,7 @@ export function useNetworkDiagnostics() {
         }
 
         const health = await probeAppServer()
-        if (health.serverOk) {
+        if (health.serverOk && health.dbOk) {
           const msg = currentStatus.value === 'SERVER_ERROR'
             ? 'Server connection restored! All systems operational.'
             : 'Connection restored! Back online.'
@@ -123,13 +124,13 @@ export function useNetworkDiagnostics() {
   }
 
   /**
-   * Probe application server and Supabase database availability
+   * Probe application server and database availability
    */
   const probeAppServer = async (): Promise<{ serverOk: boolean; dbOk: boolean }> => {
     if (typeof window === 'undefined') return { serverOk: true, dbOk: true }
 
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 3000)
+    const timeout = setTimeout(() => controller.abort(), 5000)
 
     try {
       const res = await fetch(`/api/health?t=${Date.now()}`, {
@@ -138,24 +139,25 @@ export function useNetworkDiagnostics() {
       })
       clearTimeout(timeout)
       const data = await res.json().catch(() => ({}))
-      return {
-        serverOk: res.ok,
-        dbOk: data?.status === 'ok'
+      if (res.ok && data?.status === 'ok') {
+        return { serverOk: true, dbOk: true }
       }
     } catch {
-      // Test quick edge probe without DB
-      try {
-        const edgeCtrl = new AbortController()
-        const edgeTimeout = setTimeout(() => edgeCtrl.abort(), 2000)
-        const edgeRes = await fetch(`/api/health?quick=1&t=${Date.now()}`, {
-          cache: 'no-store',
-          signal: edgeCtrl.signal
-        })
-        clearTimeout(edgeTimeout)
-        return { serverOk: edgeRes.ok, dbOk: false }
-      } catch {
-        return { serverOk: false, dbOk: false }
-      }
+      clearTimeout(timeout)
+    }
+
+    // Fallback quick edge probe without DB so DB slowness shows Blue instead of Red
+    try {
+      const edgeCtrl = new AbortController()
+      const edgeTimeout = setTimeout(() => edgeCtrl.abort(), 2500)
+      const edgeRes = await fetch(`/api/health?quick=1&t=${Date.now()}`, {
+        cache: 'no-store',
+        signal: edgeCtrl.signal
+      })
+      clearTimeout(edgeTimeout)
+      return { serverOk: edgeRes.ok, dbOk: false }
+    } catch {
+      return { serverOk: false, dbOk: false }
     }
   }
 
@@ -189,7 +191,7 @@ export function useNetworkDiagnostics() {
       startRecoveryPolling()
     } else if (!serverHealth.dbOk) {
       currentStatus.value = 'SERVER_SLOW'
-      diagnosticDetails.value = 'Your internet is fine. Cloud database (Supabase) is responding slowly...'
+      diagnosticDetails.value = 'Your internet is fine. Cloud database is responding slowly...'
       startRecoveryPolling()
     } else {
       // Both are ok!
@@ -253,14 +255,23 @@ export function useNetworkDiagnostics() {
     isInitialized = true
 
     window.addEventListener('offline', () => {
-      currentStatus.value = 'OFFLINE'
-      diagnosticDetails.value = 'You are offline. Please check your network connection.'
-      startRecoveryPolling()
+      if (offlineDebounceTimer) clearTimeout(offlineDebounceTimer)
+      // Debounce brief Wi-Fi/4G handoff flickers on mobile WebViews
+      offlineDebounceTimer = setTimeout(() => {
+        if (!navigator.onLine) {
+          currentStatus.value = 'OFFLINE'
+          diagnosticDetails.value = 'You are offline. Please check your network connection.'
+          startRecoveryPolling()
+        }
+      }, 1500)
     })
 
     window.addEventListener('online', async () => {
-      triggerReconnected('Network connection restored!')
-      // Re-run diagnostics to confirm backend connectivity
+      if (offlineDebounceTimer) {
+        clearTimeout(offlineDebounceTimer)
+        offlineDebounceTimer = null
+      }
+      // Verify server & DB connectivity before showing green Reconnected banner
       await runDiagnostics()
     })
 
