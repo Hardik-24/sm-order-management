@@ -678,9 +678,17 @@ const getItemsTotalQuantity = (order: Order) => {
             </tr>
 
             <!-- Expanded Sub-Row for Batches & Pending Pool (Desktop) -->
-            <tr v-if="hasBatches(order) && isExpanded(order.id)" :key="'batches-expand-' + order.id" class="bg-gray-50/70 border-b border-gray-200 animate-in fade-in duration-150">
+            <tr
+              v-if="hasBatches(order)"
+              :key="'batches-expand-' + order.id"
+              class="bg-gray-50/70 transition-colors duration-200"
+              :class="isExpanded(order.id) ? 'border-b border-gray-200' : 'border-b-0 pointer-events-none'"
+              :aria-hidden="!isExpanded(order.id)"
+            >
               <td colspan="6" class="p-0">
-                <div class="pl-8 sm:pl-12 pr-5 py-3.5 bg-gradient-to-r from-slate-50 via-gray-50 to-slate-50/70 border-y border-gray-200/90 space-y-2.5">
+                <div class="batch-accordion" :class="{ 'is-open': isExpanded(order.id) }">
+                  <div class="batch-accordion-inner">
+                    <div class="pl-8 sm:pl-12 pr-5 py-3.5 bg-gradient-to-r from-slate-50 via-gray-50 to-slate-50/70 border-y border-gray-200/90 space-y-2.5">
                   <!-- Sub-row Header -->
                   <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
@@ -824,6 +832,8 @@ const getItemsTotalQuantity = (order: Order) => {
                         <span>Create Batch</span>
                       </button>
                     </div>
+                  </div>
+                </div>
                   </div>
                 </div>
               </td>
@@ -981,7 +991,14 @@ const getItemsTotalQuantity = (order: Order) => {
           </div>
 
           <!-- Mobile Expanded Sub-batches Section -->
-          <div v-if="hasBatches(order) && isExpanded(order.id)" class="mt-2 pt-2 border-t border-dashed border-gray-200 space-y-2 animate-in fade-in duration-150">
+          <div
+            v-if="hasBatches(order)"
+            class="batch-accordion"
+            :class="isExpanded(order.id) ? 'is-open' : 'pointer-events-none'"
+            :aria-hidden="!isExpanded(order.id)"
+          >
+            <div class="batch-accordion-inner">
+              <div class="mt-2 pt-2 border-t border-dashed border-gray-200 space-y-2">
             <div 
               v-for="b in (order?.batches || [])" 
               :key="'mob-sub-batch-' + b.id"
@@ -1053,6 +1070,8 @@ const getItemsTotalQuantity = (order: Order) => {
                 + Create Batch
               </button>
             </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1096,4 +1115,21 @@ const getItemsTotalQuantity = (order: Order) => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.batch-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+.batch-accordion.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.batch-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+</style>
 

@@ -413,6 +413,11 @@ const switchToOrder = async (orderId: string, pushToStack = true) => {
         scrollTop: drawerBodyRef.value ? drawerBodyRef.value.scrollTop : 0
       })
     }
+    activeTab.value = 'DETAILS'
+    if (drawerBodyRef.value) {
+      drawerBodyRef.value.scrollTop = 0
+    }
+    order.value = null
     await fetchOrder(orderId)
     emit('update:orderId', orderId)
   }
@@ -4436,11 +4441,23 @@ onUnmounted(() => {
                 >
                   <!-- Batch Top Row -->
                   <div class="flex items-center justify-between gap-2.5 flex-wrap">
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <span class="font-bold text-sm text-gray-900">{{ b.orderNumber }}</span>
+                    <div
+                      class="flex items-center gap-2 flex-wrap"
+                      :class="b.id !== order.id ? 'cursor-pointer group/batch-hdr' : ''"
+                      :title="b.id !== order.id ? 'Open batch in drawer' : undefined"
+                      @click="b.id !== order.id && switchToOrder(b.id)"
+                    >
+                      <span
+                        class="font-bold text-sm text-gray-900 transition-colors"
+                        :class="b.id !== order.id ? 'group-hover/batch-hdr:text-[#1b3b5f] group-hover/batch-hdr:underline' : ''"
+                      >{{ b.orderNumber }}</span>
                       <span class="px-2 py-0.5 text-xs font-bold rounded-md bg-[#1b3b5f]/10 text-[#1b3b5f] border border-[#1b3b5f]/20">
                         Batch {{ b.batchNumber }}
                       </span>
+                      <ArrowRight
+                        v-if="b.id !== order.id"
+                        class="w-3.5 h-3.5 text-gray-400 group-hover/batch-hdr:text-[#1b3b5f] group-hover/batch-hdr:translate-x-0.5 transition-all"
+                      />
                       <button
                         type="button"
                         @click.stop="shareBatchSlip(b)"
@@ -4571,7 +4588,13 @@ onUnmounted(() => {
                   </div>
 
                   <!-- Product Details (Expanded via View button) -->
-                  <div v-if="expandedBatchIds[b.id]" class="pt-3 border-t border-gray-100 space-y-2.5">
+                  <div
+                    class="batch-accordion !mt-0"
+                    :class="expandedBatchIds[b.id] ? 'is-open' : 'pointer-events-none'"
+                    :aria-hidden="!expandedBatchIds[b.id]"
+                  >
+                    <div class="batch-accordion-inner">
+                      <div class="mt-3 pt-3 border-t border-gray-100 space-y-2.5">
                     <div class="flex items-center justify-between">
                       <span class="text-[11px] font-bold uppercase tracking-wider text-gray-600">
                         Batch Products ({{ b.items?.length || 0 }})
@@ -4634,6 +4657,8 @@ onUnmounted(() => {
                         </tfoot>
                       </table>
                     </div>
+                      </div>
+                    </div>
                   </div>
 
                   <!-- Bottom Summary Row: Items, Qty and Grand Total with View/Hide Button -->
@@ -4652,8 +4677,7 @@ onUnmounted(() => {
                         :title="expandedBatchIds[b.id] ? 'Hide product details' : 'View product details'"
                       >
                         <span>{{ expandedBatchIds[b.id] ? 'Hide' : 'View' }}</span>
-                        <ChevronUp v-if="expandedBatchIds[b.id]" class="w-3.5 h-3.5" />
-                        <ChevronDown v-else class="w-3.5 h-3.5" />
+                        <ChevronDown class="w-3.5 h-3.5 transition-transform duration-200" :class="{ 'rotate-180': expandedBatchIds[b.id] }" />
                       </button>
                     </div>
                   </div>
@@ -6431,5 +6455,20 @@ onUnmounted(() => {
 }
 .pill-fade-leave-to {
   opacity: 0;
+}
+
+.batch-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+.batch-accordion.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.batch-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
 }
 </style>
