@@ -1213,7 +1213,7 @@ const closePanel = (forceClose = false) => {
     if (!discard) return
     hasPackingChanges.value = false
   }
-  if (!forceClose && canGoBack.value) {
+  if (!forceClose && navigationStack.value.length > 0) {
     goBack()
     return
   }
