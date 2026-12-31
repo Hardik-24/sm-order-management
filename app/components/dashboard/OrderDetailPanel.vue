@@ -3152,6 +3152,7 @@ onUnmounted(() => {
                       class="relative flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full text-xs shrink-0 transition-all shadow-2xs"
                       :class="[
                         step.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border-2 border-emerald-500' :
+                        step.status === 'ack_pending' ? 'bg-purple-50 text-purple-700 border-2 border-purple-500' :
                         step.status === 'in_progress' ? 'bg-blue-50 text-blue-700 border-2 border-blue-500 animate-pulse ring-2 ring-blue-400/20' :
                         step.status === 'paused' ? 'bg-amber-50 text-amber-700 border-2 border-amber-500' :
                         'bg-gray-50 text-gray-400 border-2 border-gray-200 opacity-60'
@@ -3179,6 +3180,7 @@ onUnmounted(() => {
                       class="text-[9px] uppercase tracking-tight mt-0.5 whitespace-nowrap font-semibold"
                       :class="[
                         step.status === 'completed' ? 'text-emerald-700 font-bold' :
+                        step.status === 'ack_pending' ? 'text-purple-700 font-bold' :
                         step.status === 'in_progress' ? 'text-blue-700 font-bold' :
                         step.status === 'paused' ? 'text-amber-700 font-bold' :
                         'text-gray-400'
@@ -4568,6 +4570,7 @@ onUnmounted(() => {
                             class="text-[9px] font-semibold tracking-tight"
                             :class="[
                               step.status === 'completed' ? 'text-emerald-700 font-bold' :
+                              step.status === 'ack_pending' ? 'text-purple-700 font-bold' :
                               step.status === 'in_progress' ? 'text-blue-700 font-bold' :
                               step.status === 'paused' ? 'text-amber-700 font-bold' :
                               'text-gray-400'

@@ -783,6 +783,7 @@ const getItemsTotalQuantity = (order: Order) => {
                               class="text-[9px] font-semibold mt-1 tracking-tight"
                               :class="[
                                 step.status === 'completed' ? 'text-emerald-700 font-bold' :
+                                step.status === 'ack_pending' ? 'text-purple-700 font-bold' :
                                 step.status === 'in_progress' ? 'text-blue-700 font-bold' :
                                 step.status === 'paused' ? 'text-amber-700 font-bold' :
                                 'text-gray-400'
