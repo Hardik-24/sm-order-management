@@ -50,12 +50,12 @@ function safeJson(value: unknown): string {
   )
 }
 
-// Curated, privacy-safe tools only: no raw SQL, no user/auth tables, no rates/margins/amounts, no PII beyond customer name.
+// Order-only privacy-safe tools: no Busy/Tally internals, no prices/rates/amounts, no contact/tax PII.
 const TOOLS = [
   {
     name: 'get_daily_counts',
     description:
-      'Get aggregate operational counts for today and current pending pipeline stages (orders, batches, packing, billing, delivery, ack pending). Returns pure counts only.',
+      'Get aggregate operational counts for today and current pending order/batch pipeline stages (orders, batches, approval, packing, billing, delivery, ack pending).',
     inputSchema: {
       type: 'object',
       properties: {}
@@ -64,7 +64,7 @@ const TOOLS = [
   {
     name: 'get_orders_summary',
     description:
-      'Fetch recent OMS orders or batches with orderNumber, customer name, dates, and Packing/Billing/Delivery status (no amounts, rates, or contact details).',
+      'Search or list recent OMS orders/batches with orderNumber, customer name, item/unit counts, and Packing/Billing/Delivery status (no prices or contact info).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -76,31 +76,18 @@ const TOOLS = [
     }
   },
   {
-    name: 'get_busy_tally_reconciliation',
+    name: 'get_order_details',
     description:
-      'Compare recent Busy vouchers (voucher number, type, date, customer name) against Tally posted status and the Tally voucher queue (no amounts or rates).',
+      'Get full product names, SKUs, and quantities (ordered, approved, packed, billed) plus workflow & batch status for a specific orderNumber (no prices/rates).',
     inputSchema: {
       type: 'object',
       properties: {
-        voucherType: {
+        orderNumber: {
           type: 'string',
-          description: 'Optional filter: "Sales" or "Purchase" (or leave empty for all).'
-        },
-        onlyUnposted: {
-          type: 'boolean',
-          description: 'If true, returns only Busy vouchers not yet recorded as posted to Tally.'
-        },
-        limit: { type: 'number', description: 'Max vouchers to return (1-50, default 25).' }
-      }
-    }
-  },
-  {
-    name: 'get_sync_health',
-    description:
-      'Check Sync Agent & Tally connection status (tally_sync_agent_status) and Tally voucher queue counts.',
-    inputSchema: {
-      type: 'object',
-      properties: {}
+          description: 'Exact or partial orderNumber (e.g. "SO-1042" or "SO-1042-B1").'
+        }
+      },
+      required: ['orderNumber']
     }
   }
 ]
@@ -115,7 +102,7 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       batchesToday,
       pendingApproval,
       packingPending,
-      billingReady,
+      billingPending,
       outForDelivery,
       ackPending
     ] = await Promise.all([
@@ -134,7 +121,7 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       batchesToday,
       pendingApproval,
       packingPending,
-      billingPending: billingReady,
+      billingPending,
       outForDelivery,
       ackPending
     }
@@ -162,9 +149,12 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
         orderNumber: true,
         batchNumber: true,
         isBatchOnHold: true,
+        isUrgent: true,
         isApproved: true,
+        overallStatus: true,
         createdAt: true,
         customer: { select: { name: true } },
+        items: { select: { quantity: true } },
         packingStatus: { select: { status: true } },
         billingStatus: { select: { status: true, invoiceNumber: true } },
         deliveryStatus: { select: { status: true, ackReceived: true } }
@@ -178,8 +168,12 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
         customerName: o.customer?.name || null,
         batchNumber: o.batchNumber,
         isBatchOnHold: o.isBatchOnHold,
+        isUrgent: o.isUrgent,
         isApproved: o.isApproved,
+        overallStatus: o.overallStatus,
         createdAt: o.createdAt,
+        itemCount: o.items.length,
+        totalQuantity: o.items.reduce((sum, i) => sum + (i.quantity || 0), 0),
         packingStatus: o.packingStatus?.status || 'PENDING',
         billingStatus: o.billingStatus?.status || 'PENDING',
         invoiceNumber: o.billingStatus?.invoiceNumber || null,
@@ -189,81 +183,102 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
     }
   }
 
-  if (name === 'get_busy_tally_reconciliation') {
-    const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 50)
-    const voucherType = typeof args.voucherType === 'string' ? args.voucherType.trim() : ''
-    const onlyUnposted = Boolean(args.onlyUnposted)
-
-    const [postedSetting, queueRows, busyVouchers] = await Promise.all([
-      prisma.systemSetting.findUnique({ where: { key: 'BUSY_TALLY_POSTED_VOUCHERS' } }),
-      prisma.$queryRawUnsafe(`
-        SELECT voucher_no AS "voucherNo", voucher_type AS "voucherType", status, error_message AS "errorMessage", updated_at AS "updatedAt"
-        FROM tally_voucher_queue
-        ORDER BY updated_at DESC
-        LIMIT 30
-      `),
-      prisma.$queryRawUnsafe(
-        voucherType
-          ? `SELECT "voucherNo", "voucherType", "voucherDate", "customerName" FROM busy_vouchers WHERE LOWER("voucherType") LIKE LOWER($1) ORDER BY "voucherDate" DESC LIMIT $2`
-          : `SELECT "voucherNo", "voucherType", "voucherDate", "customerName" FROM busy_vouchers ORDER BY "voucherDate" DESC LIMIT $1`,
-        ...(voucherType ? [`%${voucherType}%`, limit] : [limit])
-      )
-    ])
-
-    let postedMap: Record<string, any> = {}
-    if (postedSetting?.value) {
-      try {
-        postedMap = JSON.parse(postedSetting.value)
-      } catch {}
+  if (name === 'get_order_details') {
+    const orderNumber = typeof args.orderNumber === 'string' ? args.orderNumber.trim() : ''
+    if (!orderNumber) {
+      throw new Error('orderNumber is required.')
     }
 
-    const enriched = (busyVouchers as any[]).map((v) => ({
-      voucherNo: v.voucherNo,
-      voucherType: v.voucherType,
-      voucherDate: v.voucherDate,
-      customerName: v.customerName || null,
-      postedToTally: Boolean(postedMap[v.voucherNo])
-    }))
-
-    return {
-      vouchers: onlyUnposted ? enriched.filter((v) => !v.postedToTally) : enriched,
-      recentQueueJobs: queueRows
-    }
-  }
-
-  if (name === 'get_sync_health') {
-    const [agentSetting, queueCounts] = await Promise.all([
-      prisma.systemSetting.findUnique({ where: { key: 'tally_sync_agent_status' } }),
-      prisma.$queryRawUnsafe(`
-        SELECT status, COUNT(*)::int AS count
-        FROM tally_voucher_queue
-        GROUP BY status
-      `)
-    ])
-
-    let agentStatus: any = null
-    if (agentSetting?.value) {
-      try {
-        agentStatus = JSON.parse(agentSetting.value)
-      } catch {
-        agentStatus = null
+    const selectFields = {
+      orderNumber: true,
+      orderDate: true,
+      requiredDeliveryDate: true,
+      isUrgent: true,
+      isApproved: true,
+      overallStatus: true,
+      parentOrderId: true,
+      batchNumber: true,
+      batchCount: true,
+      isBatchOnHold: true,
+      notes: true,
+      customer: { select: { name: true } },
+      packingStatus: { select: { status: true } },
+      billingStatus: { select: { status: true, invoiceNumber: true } },
+      deliveryStatus: { select: { status: true, ackReceived: true } },
+      items: {
+        select: {
+          sku: true,
+          productName: true,
+          quantity: true,
+          approvedQuantity: true,
+          packedQuantity: true,
+          billedQuantity: true,
+          isPacked: true,
+          isShortClosed: true,
+          itemNotes: true
+        }
+      },
+      batches: {
+        orderBy: { batchNumber: 'asc' as const },
+        select: {
+          orderNumber: true,
+          batchNumber: true,
+          isBatchOnHold: true,
+          packingStatus: { select: { status: true } },
+          billingStatus: { select: { status: true, invoiceNumber: true } },
+          deliveryStatus: { select: { status: true, ackReceived: true } }
+        }
       }
     }
 
-    const lastHb = agentStatus?.lastHeartbeat ? new Date(agentStatus.lastHeartbeat).getTime() : 0
+    let order = await prisma.order.findFirst({
+      where: { orderNumber: { equals: orderNumber, mode: 'insensitive' } },
+      select: selectFields
+    })
+
+    if (!order) {
+      order = await prisma.order.findFirst({
+        where: { orderNumber: { contains: orderNumber, mode: 'insensitive' } },
+        orderBy: { createdAt: 'desc' },
+        select: selectFields
+      })
+    }
+
+    if (!order) {
+      return { found: false, message: `No order found matching "${orderNumber}".` }
+    }
+
     return {
-      tallyAgent: agentStatus
-        ? {
-            tallyOnline: Boolean(agentStatus.tallyOnline),
-            company: agentStatus.company || null,
-            port: agentStatus.port || 9000,
-            error: agentStatus.error || null,
-            lastHeartbeat: agentStatus.lastHeartbeat || null,
-            heartbeatAgeSeconds: lastHb ? Math.round((Date.now() - lastHb) / 1000) : null,
-            isFresh: lastHb ? Date.now() - lastHb < 60000 : false
-          }
-        : null,
-      tallyQueueCounts: queueCounts
+      found: true,
+      orderNumber: order.orderNumber,
+      customerName: order.customer?.name || null,
+      orderDate: order.orderDate,
+      requiredDeliveryDate: order.requiredDeliveryDate,
+      isUrgent: order.isUrgent,
+      isApproved: order.isApproved,
+      overallStatus: order.overallStatus,
+      isBatch: Boolean(order.parentOrderId),
+      batchNumber: order.batchNumber,
+      batchCount: order.batchCount,
+      isBatchOnHold: order.isBatchOnHold,
+      notes: order.notes,
+      packingStatus: order.packingStatus?.status || 'PENDING',
+      billingStatus: order.billingStatus?.status || 'PENDING',
+      invoiceNumber: order.billingStatus?.invoiceNumber || null,
+      deliveryStatus: order.deliveryStatus?.status || 'PENDING',
+      ackReceived: order.deliveryStatus?.ackReceived ?? false,
+      totalQuantity: order.items.reduce((sum, i) => sum + (i.quantity || 0), 0),
+      items: order.items,
+      batches: order.batches.map((b) => ({
+        orderNumber: b.orderNumber,
+        batchNumber: b.batchNumber,
+        isBatchOnHold: b.isBatchOnHold,
+        packingStatus: b.packingStatus?.status || 'PENDING',
+        billingStatus: b.billingStatus?.status || 'PENDING',
+        invoiceNumber: b.billingStatus?.invoiceNumber || null,
+        deliveryStatus: b.deliveryStatus?.status || 'PENDING',
+        ackReceived: b.deliveryStatus?.ackReceived ?? false
+      }))
     }
   }
 
@@ -294,8 +309,8 @@ async function handleRpcMessage(msg: any): Promise<any | null> {
           protocolVersion: PROTOCOL_VERSION,
           capabilities: { tools: {} },
           serverInfo: {
-            name: 'smflow-readonly-mcp',
-            version: '1.1.0'
+            name: 'smflow-orders-readonly-mcp',
+            version: '1.2.0'
           }
         }
       }
@@ -367,7 +382,7 @@ export default defineEventHandler(async (event) => {
   if (method === 'GET') {
     const q = getQuery(event)
     if (q.health === '1') {
-      return { ok: true, server: 'smflow-readonly-mcp', protocolVersion: PROTOCOL_VERSION }
+      return { ok: true, server: 'smflow-orders-readonly-mcp', protocolVersion: PROTOCOL_VERSION }
     }
     setResponseStatus(event, 405)
     return { error: 'Method Not Allowed (stateless MCP server uses POST).' }
