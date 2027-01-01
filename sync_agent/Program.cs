@@ -1726,8 +1726,8 @@ namespace SMFlowSyncAgent
                         lblStatDuration.Text = "Busy: " + durationStr;
                         LoadHistory();
 
-                        // Automatically trigger Tally Prime Financial Sync right after BUSY sync completes
-                        if (isSuccess)
+                        // Automatically trigger Tally Prime Financial Sync right after scheduled BUSY sync completes
+                        if (isSuccess && !manual)
                         {
                             AppendLog("\n[+] Chaining Automatic Tally Prime Financial Sync...", ColorCyan);
                             RunTallySyncPipeline();
