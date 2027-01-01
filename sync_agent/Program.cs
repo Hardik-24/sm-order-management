@@ -296,6 +296,7 @@ namespace SMFlowSyncAgent
 
         private TabControl mainTabs;
         private TabPage tabTerminal;
+        private TabPage tabVoucherPosting;
         private TabPage tabHistory;
         private TabPage tabSettings;
 
@@ -306,6 +307,15 @@ namespace SMFlowSyncAgent
         private Button btnCopyTerminal;
         private Button btnOpenLogFile;
         private Label lblTerminalStatus;
+
+        // Voucher Posting controls
+        private RichTextBox rtbVoucherLog;
+        private Panel voucherToolbar;
+        private Label lblVoucherWorkerStatus;
+        private Button btnTestTallyPort;
+        private Button btnRestartTallyWorker;
+        private Button btnClearVoucherLog;
+        private Button btnCopyVoucherLog;
 
         // History controls
         private ListView lvHistory;
@@ -547,6 +557,10 @@ namespace SMFlowSyncAgent
             tabTerminal.BackColor = ColorTerminalBg;
             SetupTerminalTab();
 
+            tabVoucherPosting = new TabPage("🧾 Voucher Posting");
+            tabVoucherPosting.BackColor = ColorTerminalBg;
+            SetupVoucherPostingTab();
+
             tabHistory = new TabPage("📜 Sync History");
             tabHistory.BackColor = ColorCard;
             SetupHistoryTab();
@@ -556,6 +570,7 @@ namespace SMFlowSyncAgent
             SetupSettingsTab();
 
             mainTabs.TabPages.Add(tabTerminal);
+            mainTabs.TabPages.Add(tabVoucherPosting);
             mainTabs.TabPages.Add(tabHistory);
             mainTabs.TabPages.Add(tabSettings);
 
@@ -568,6 +583,177 @@ namespace SMFlowSyncAgent
 
             this.FormClosing += MainForm_FormClosing;
             this.Resize += MainForm_Resize;
+        }
+
+        // =====================================================================
+        // TAB 1B: VOUCHER POSTING (DEDICATED TALLY QUEUE WORKER MONITOR)
+        // =====================================================================
+        private void SetupVoucherPostingTab()
+        {
+            tabVoucherPosting.Padding = new Padding(8);
+
+            voucherToolbar = new Panel();
+            voucherToolbar.Dock = DockStyle.Top;
+            voucherToolbar.Height = 36;
+            voucherToolbar.BackColor = Color.FromArgb(20, 30, 48);
+
+            lblVoucherWorkerStatus = new Label();
+            lblVoucherWorkerStatus.Text = string.Format("Target: http://{0}:{1}", string.IsNullOrEmpty(config.TallyHost) ? "127.0.0.1" : config.TallyHost, config.TallyPort > 0 ? config.TallyPort : 9000);
+            lblVoucherWorkerStatus.ForeColor = ColorCyan;
+            lblVoucherWorkerStatus.Font = new Font("Consolas", 9F, FontStyle.Bold);
+            lblVoucherWorkerStatus.AutoSize = true;
+            lblVoucherWorkerStatus.Location = new Point(10, 10);
+
+            btnTestTallyPort = new Button();
+            btnTestTallyPort.Text = "Test Port 9000";
+            btnTestTallyPort.Font = new Font("Segoe UI", 8F, FontStyle.Bold);
+            btnTestTallyPort.ForeColor = Color.White;
+            btnTestTallyPort.BackColor = Color.FromArgb(13, 148, 136);
+            btnTestTallyPort.FlatStyle = FlatStyle.Flat;
+            btnTestTallyPort.FlatAppearance.BorderSize = 0;
+            btnTestTallyPort.Size = new Size(105, 24);
+            btnTestTallyPort.Location = new Point(435, 6);
+            btnTestTallyPort.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnTestTallyPort.Cursor = Cursors.Hand;
+            btnTestTallyPort.Click += (s, e) => TestTallyPortFromUi();
+
+            btnRestartTallyWorker = new Button();
+            btnRestartTallyWorker.Text = "Restart Worker";
+            btnRestartTallyWorker.Font = new Font("Segoe UI", 8F, FontStyle.Bold);
+            btnRestartTallyWorker.ForeColor = Color.White;
+            btnRestartTallyWorker.BackColor = Color.FromArgb(37, 99, 235);
+            btnRestartTallyWorker.FlatStyle = FlatStyle.Flat;
+            btnRestartTallyWorker.FlatAppearance.BorderSize = 0;
+            btnRestartTallyWorker.Size = new Size(105, 24);
+            btnRestartTallyWorker.Location = new Point(546, 6);
+            btnRestartTallyWorker.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnRestartTallyWorker.Cursor = Cursors.Hand;
+            btnRestartTallyWorker.Click += (s, e) => RestartTallyWorker();
+
+            btnClearVoucherLog = new Button();
+            btnClearVoucherLog.Text = "Clear";
+            btnClearVoucherLog.Font = new Font("Segoe UI", 8F);
+            btnClearVoucherLog.ForeColor = Color.White;
+            btnClearVoucherLog.BackColor = Color.FromArgb(30, 41, 59);
+            btnClearVoucherLog.FlatStyle = FlatStyle.Flat;
+            btnClearVoucherLog.FlatAppearance.BorderColor = Color.FromArgb(51, 65, 85);
+            btnClearVoucherLog.Size = new Size(56, 24);
+            btnClearVoucherLog.Location = new Point(657, 6);
+            btnClearVoucherLog.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnClearVoucherLog.Cursor = Cursors.Hand;
+            btnClearVoucherLog.Click += (s, e) => rtbVoucherLog.Clear();
+
+            btnCopyVoucherLog = new Button();
+            btnCopyVoucherLog.Text = "Copy";
+            btnCopyVoucherLog.Font = new Font("Segoe UI", 8F);
+            btnCopyVoucherLog.ForeColor = Color.White;
+            btnCopyVoucherLog.BackColor = Color.FromArgb(30, 41, 59);
+            btnCopyVoucherLog.FlatStyle = FlatStyle.Flat;
+            btnCopyVoucherLog.FlatAppearance.BorderColor = Color.FromArgb(51, 65, 85);
+            btnCopyVoucherLog.Size = new Size(56, 24);
+            btnCopyVoucherLog.Location = new Point(719, 6);
+            btnCopyVoucherLog.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnCopyVoucherLog.Cursor = Cursors.Hand;
+            btnCopyVoucherLog.Click += (s, e) =>
+            {
+                if (!string.IsNullOrEmpty(rtbVoucherLog.Text))
+                {
+                    Clipboard.SetText(rtbVoucherLog.Text);
+                    AppendVoucherLog("[*] Voucher log copied to clipboard.", ColorCyan);
+                }
+            };
+
+            voucherToolbar.Controls.Add(lblVoucherWorkerStatus);
+            voucherToolbar.Controls.Add(btnTestTallyPort);
+            voucherToolbar.Controls.Add(btnRestartTallyWorker);
+            voucherToolbar.Controls.Add(btnClearVoucherLog);
+            voucherToolbar.Controls.Add(btnCopyVoucherLog);
+
+            rtbVoucherLog = new RichTextBox();
+            rtbVoucherLog.Dock = DockStyle.Fill;
+            rtbVoucherLog.BackColor = ColorTerminalBg;
+            rtbVoucherLog.ForeColor = Color.FromArgb(226, 232, 240);
+            rtbVoucherLog.Font = new Font("Consolas", 9.5F, FontStyle.Regular);
+            rtbVoucherLog.ReadOnly = true;
+            rtbVoucherLog.BorderStyle = BorderStyle.None;
+            rtbVoucherLog.WordWrap = true;
+
+            tabVoucherPosting.Controls.Add(rtbVoucherLog);
+            tabVoucherPosting.Controls.Add(voucherToolbar);
+            rtbVoucherLog.BringToFront();
+        }
+
+        private void AppendVoucherLog(string text, Color color)
+        {
+            if (rtbVoucherLog == null || rtbVoucherLog.IsDisposed) return;
+            if (rtbVoucherLog.TextLength > 180000)
+            {
+                rtbVoucherLog.Clear();
+            }
+            string ts = DateTime.Now.ToString("HH:mm:ss");
+            rtbVoucherLog.SelectionStart = rtbVoucherLog.TextLength;
+            rtbVoucherLog.SelectionLength = 0;
+            rtbVoucherLog.SelectionColor = color;
+            rtbVoucherLog.AppendText("[" + ts + "] " + text + "\n");
+            rtbVoucherLog.SelectionColor = rtbVoucherLog.ForeColor;
+            rtbVoucherLog.ScrollToCaret();
+        }
+
+        private void RestartTallyWorker()
+        {
+            AppendVoucherLog("[*] Restarting Tally Queue Worker...", ColorAmber);
+            try
+            {
+                if (tallyQueueWorkerProc != null && !tallyQueueWorkerProc.HasExited)
+                {
+                    tallyQueueWorkerProc.Kill();
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendVoucherLog("[x] Restart error: " + ex.Message, ColorRose);
+            }
+        }
+
+        private void TestTallyPortFromUi()
+        {
+            string host = string.IsNullOrEmpty(config.TallyHost) ? "127.0.0.1" : config.TallyHost;
+            int port = config.TallyPort > 0 ? config.TallyPort : 9000;
+            string url = string.Format("http://{0}:{1}/", host, port);
+
+            btnTestTallyPort.Enabled = false;
+            AppendVoucherLog("[*] Testing Tally HTTP endpoint " + url + " ...", ColorCyan);
+
+            Task.Run(() =>
+            {
+                try
+                {
+                    System.Net.HttpWebRequest req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
+                    req.Method = "GET";
+                    req.Timeout = 3500;
+                    req.ReadWriteTimeout = 3500;
+                    using (System.Net.HttpWebResponse resp = (System.Net.HttpWebResponse)req.GetResponse())
+                    using (StreamReader sr = new StreamReader(resp.GetResponseStream()))
+                    {
+                        string body = sr.ReadToEnd();
+                        string snippet = body != null ? body.Replace("\r", " ").Replace("\n", " ").Trim() : "";
+                        if (snippet.Length > 140) snippet = snippet.Substring(0, 140) + "...";
+                        InvokeAction(() =>
+                        {
+                            AppendVoucherLog("[v] Tally Port " + port + " ONLINE (HTTP " + (int)resp.StatusCode + "): " + snippet, ColorGreen);
+                            btnTestTallyPort.Enabled = true;
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    InvokeAction(() =>
+                    {
+                        AppendVoucherLog("[x] Tally Port " + port + " UNREACHABLE: " + ex.Message, ColorRose);
+                        btnTestTallyPort.Enabled = true;
+                    });
+                }
+            });
         }
 
         // =====================================================================
@@ -2061,6 +2247,11 @@ namespace SMFlowSyncAgent
                                     lblStatTallyQueue.Text = "Tally Queue: Active";
                                     lblStatTallyQueue.ForeColor = ColorGreen;
                                 }
+                                if (lblVoucherWorkerStatus != null)
+                                {
+                                    lblVoucherWorkerStatus.Text = string.Format("Target: http://{0}:{1} | Worker Active", string.IsNullOrEmpty(config.TallyHost) ? "127.0.0.1" : config.TallyHost, config.TallyPort > 0 ? config.TallyPort : 9000);
+                                    lblVoucherWorkerStatus.ForeColor = ColorGreen;
+                                }
                             });
 
                             // Read stderr asynchronously so pipe buffers never deadlock stdout
@@ -2069,7 +2260,11 @@ namespace SMFlowSyncAgent
                                 if (!string.IsNullOrWhiteSpace(eErr.Data))
                                 {
                                     string el = eErr.Data;
-                                    InvokeAction(() => AppendLog("      [Tally Queue Error] " + el.Trim(), ColorRose));
+                                    InvokeAction(() =>
+                                    {
+                                        AppendLog("      [Tally Queue Error] " + el.Trim(), ColorRose);
+                                        AppendVoucherLog("[ERR] " + el.Trim(), ColorRose);
+                                    });
                                 }
                             };
                             proc.BeginErrorReadLine();
@@ -2080,17 +2275,28 @@ namespace SMFlowSyncAgent
                                 string l = line;
                                 InvokeAction(() =>
                                 {
+                                    string trimmed = l.Trim();
+                                    if (!string.IsNullOrEmpty(trimmed))
+                                    {
+                                        Color vColor = Color.FromArgb(203, 213, 225);
+                                        if (trimmed.Contains("SUCCESS")) vColor = ColorGreen;
+                                        else if (trimmed.Contains("FAILED") || trimmed.Contains("Fatal error") || trimmed.Contains("Error")) vColor = ColorRose;
+                                        else if (trimmed.Contains("timed out") || trimmed.Contains("ECONNREFUSED")) vColor = ColorAmber;
+                                        else if (trimmed.Contains("Picking up job") || trimmed.Contains("Transmitting XML") || trimmed.Contains("Watching")) vColor = ColorCyan;
+                                        AppendVoucherLog(trimmed, vColor);
+                                    }
+
                                     if (l.Contains("SUCCESS"))
                                     {
-                                        AppendLog("      [v] " + l.Trim(), ColorGreen);
+                                        AppendLog("      [v] " + trimmed, ColorGreen);
                                     }
                                     else if (l.Contains("FAILED") || l.Contains("Fatal error"))
                                     {
-                                        AppendLog("      [x] " + l.Trim(), ColorRose);
+                                        AppendLog("      [x] " + trimmed, ColorRose);
                                     }
                                     else if (l.Contains("Picking up job") || l.Contains("Transmitting XML"))
                                     {
-                                        AppendLog("      [>] " + l.Trim(), ColorCyan);
+                                        AppendLog("      [>] " + trimmed, ColorCyan);
                                     }
                                 });
                             }
@@ -2108,6 +2314,11 @@ namespace SMFlowSyncAgent
                             {
                                 lblStatTallyQueue.Text = "Tally Queue: Reconnecting...";
                                 lblStatTallyQueue.ForeColor = ColorAmber;
+                            }
+                            if (lblVoucherWorkerStatus != null)
+                            {
+                                lblVoucherWorkerStatus.Text = string.Format("Target: http://{0}:{1} | Reconnecting...", string.IsNullOrEmpty(config.TallyHost) ? "127.0.0.1" : config.TallyHost, config.TallyPort > 0 ? config.TallyPort : 9000);
+                                lblVoucherWorkerStatus.ForeColor = ColorAmber;
                             }
                         });
                         Thread.Sleep(4000);
