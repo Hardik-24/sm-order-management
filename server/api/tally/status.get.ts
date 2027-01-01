@@ -29,8 +29,8 @@ export default defineEventHandler(async (event) => {
         const lastHb = agentStatus.lastHeartbeat ? new Date(agentStatus.lastHeartbeat).getTime() : 0
         const ageMs = Date.now() - lastHb
 
-        // High-responsiveness: Fresh status expected within 25 seconds
-        if (ageMs < 25000) {
+        // Allow up to 60s before marking offline so a single busy Tally/RDS blip doesn't false-trigger
+        if (ageMs < 60000) {
           if (agentStatus.tallyOnline) {
             return {
               online: true,

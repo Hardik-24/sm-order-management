@@ -7,5 +7,8 @@
   "IntervalMinutes": 30,
   "PrimaryPcName": "PRISM",
   "StartWithWindows": true,
-  "IsStandby": false
+  "IsStandby": false,
+  "TallyHost": "127.0.0.1",
+  "TallyPort": 9000,
+  "TallyCompanyName": "SRI LAKSHMI PLYWOODS 2627"
 }

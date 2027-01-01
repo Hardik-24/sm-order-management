@@ -23,7 +23,31 @@ if (rawHost === 'localhost') rawHost = '127.0.0.1';
 const TALLY_HOST = rawHost;
 const TALLY_PORT = parseInt(process.env.TALLY_PORT || '9000', 10);
 
-function queryTally(xml, timeoutMs = 15000) {
+// Serialize all Tally XML HTTP requests (Tally port 9000 is single-threaded)
+let tallyMutex = Promise.resolve();
+function withTallyLock(fn) {
+  const next = tallyMutex.then(fn, fn);
+  tallyMutex = next.catch(() => {});
+  return next;
+}
+
+function isTransientTallyError(err) {
+  const msg = (err && err.message ? err.message : String(err || '')).toLowerCase();
+  return (
+    msg.includes('timed out') ||
+    msg.includes('econnrefused') ||
+    msg.includes('econnreset') ||
+    msg.includes('etimedout') ||
+    msg.includes('ehostunreach') ||
+    msg.includes('enetunreach') ||
+    msg.includes('eai_again') ||
+    msg.includes('socket hang up')
+  );
+}
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+function queryTallyRaw(xml, timeoutMs = 10000) {
   return new Promise((resolve, reject) => {
     const minified = xml.replace(/\n\s*/g, '');
     const req = http.request({
@@ -55,6 +79,23 @@ function queryTally(xml, timeoutMs = 15000) {
   });
 }
 
+async function queryTally(xml, timeoutMs = 10000, retries = 1) {
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await withTallyLock(() => queryTallyRaw(xml, timeoutMs));
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries && isTransientTallyError(err)) {
+        await sleep(1500 * (attempt + 1));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
 function getExpectedCompany() {
   let expectedCompany = process.env.TALLY_EXPECTED_COMPANY || '';
   if (!expectedCompany) {
@@ -78,9 +119,9 @@ function getExpectedCompany() {
   return (expectedCompany || 'SRI LAKSHMI PLYWOODS 2627').trim();
 }
 
-async function getOpenTallyCompany() {
+async function getOpenTallyCompany(retries = 1) {
   const xml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>CurCmpCol</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="CurCmpCol"><TYPE>Company</TYPE><FETCH>Name</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
-  const res = await queryTally(xml, 4000);
+  const res = await queryTally(xml, 10000, retries);
   const match = res.match(/<COMPANY[^>]*NAME="([^"]+)"/i) || res.match(/<NAME[^>]*>([^<]+)<\/NAME>/i);
   if (!match) return null;
   return match[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
@@ -114,7 +155,7 @@ async function processPendingJobs() {
       const payload = typeof job.payload === 'string' ? JSON.parse(job.payload) : job.payload;
       let tallyXml = payload.xml;
       const expectedCompany = getExpectedCompany();
-      const liveCompany = await getOpenTallyCompany();
+      const liveCompany = await getOpenTallyCompany(2);
 
       if (!liveCompany) {
         throw new Error(`SAFETY BLOCK: No company is open in Tally Prime on port ${TALLY_PORT}. Expected "${expectedCompany}".`);
@@ -135,7 +176,7 @@ async function processPendingJobs() {
       tallyXml = tallyXml.replace(/<SVCURRENTCOMPANY>[\s\S]*?<\/SVCURRENTCOMPANY>/i, `<SVCURRENTCOMPANY>${escapedTarget}</SVCURRENTCOMPANY>`);
 
       console.log(`[Tally Worker] Transmitting XML to Tally Prime at http://${TALLY_HOST}:${TALLY_PORT} (Company: "${targetCompany}")...`);
-      const tallyResponse = await queryTally(tallyXml, 15000);
+      const tallyResponse = await queryTally(tallyXml, 20000, 2);
 
       // Check response
       const createdMatch = tallyResponse.match(/<CREATED[^>]*>([0-9]+)<\/CREATED>/i);
@@ -227,87 +268,123 @@ async function processPendingJobs() {
   return jobs.length;
 }
 
+let cachedVoucherTypes = {
+  company: '',
+  fetchedAt: 0,
+  salesVoucherTypes: ['Sales', 'Sales - Manual Series'],
+  purchaseVoucherTypes: ['Purchase', 'Purchase Trade', 'Purchase Exps GST', 'Purchase General'],
+  voucherTypes: ['Sales', 'Purchase']
+};
+let consecutiveTallyFailures = 0;
+let consecutiveDbErrors = 0;
+let lastKnownOnlineStatus = null;
+
+async function upsertHeartbeatStatus(obj) {
+  try {
+    await prisma.systemSetting.upsert({
+      where: { key: 'tally_sync_agent_status' },
+      update: { value: JSON.stringify(obj) },
+      create: { key: 'tally_sync_agent_status', value: JSON.stringify(obj) }
+    });
+    consecutiveDbErrors = 0;
+  } catch (dbErr) {
+    consecutiveDbErrors++;
+    console.error(`[Tally Worker] Heartbeat DB error (${consecutiveDbErrors}/3): ${dbErr.message}`);
+    if (consecutiveDbErrors >= 3) {
+      console.error('[Tally Worker] Fatal error: Too many consecutive DB errors, exiting for clean respawn.');
+      process.exit(1);
+    }
+  }
+}
+
 async function sendHeartbeat() {
   try {
     const expectedCompany = getExpectedCompany();
-    const company = await getOpenTallyCompany();
+    const company = await getOpenTallyCompany(0);
+    consecutiveTallyFailures = 0;
 
     if (!company) {
-      const noCompanyObj = {
+      lastKnownOnlineStatus = null;
+      await upsertHeartbeatStatus({
         tallyOnline: false,
         port: TALLY_PORT,
         expectedCompany,
         error: `No company open in Tally Prime (Expected: "${expectedCompany}")`,
         lastHeartbeat: new Date().toISOString()
-      };
-      await prisma.systemSetting.upsert({
-        where: { key: 'tally_sync_agent_status' },
-        update: { value: JSON.stringify(noCompanyObj) },
-        create: { key: 'tally_sync_agent_status', value: JSON.stringify(noCompanyObj) }
       });
       return;
     }
 
     if (company.trim().toUpperCase() !== expectedCompany.toUpperCase()) {
-      const mismatchObj = {
+      lastKnownOnlineStatus = null;
+      await upsertHeartbeatStatus({
         tallyOnline: false,
         company,
         expectedCompany,
         port: TALLY_PORT,
         error: `Wrong Tally company open: "${company}" (Expected: "${expectedCompany}")`,
         lastHeartbeat: new Date().toISOString()
-      };
-      await prisma.systemSetting.upsert({
-        where: { key: 'tally_sync_agent_status' },
-        update: { value: JSON.stringify(mismatchObj) },
-        create: { key: 'tally_sync_agent_status', value: JSON.stringify(mismatchObj) }
       });
       return;
     }
 
-    const vtXml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>VTCol</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="VTCol"><TYPE>VoucherType</TYPE><FETCH>Name,Parent</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
-    const vtRes = await queryTally(vtXml, 4000);
-    const salesVoucherTypes = [];
-    const purchaseVoucherTypes = [];
-    const voucherTypes = [];
-    const vtMatches = vtRes.matchAll(/<VOUCHERTYPE\s+NAME="([^"]+)"[^>]*>[\s\S]*?<PARENT[^>]*>([^<]+)<\/PARENT>/gi);
-    for (const m of vtMatches) {
-      const name = m[1].trim();
-      const parent = m[2].trim().toLowerCase();
-      voucherTypes.push(name);
-      if (parent === 'sales') salesVoucherTypes.push(name);
-      if (parent === 'purchase') purchaseVoucherTypes.push(name);
+    // Refresh Voucher Types only when company changes or every 5 minutes (not every heartbeat)
+    const now = Date.now();
+    if (cachedVoucherTypes.company !== company || now - cachedVoucherTypes.fetchedAt > 300000) {
+      try {
+        const vtXml = `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>VTCol</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="VTCol"><TYPE>VoucherType</TYPE><FETCH>Name,Parent</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+        const vtRes = await queryTally(vtXml, 10000, 0);
+        const salesVoucherTypes = [];
+        const purchaseVoucherTypes = [];
+        const voucherTypes = [];
+        const vtMatches = vtRes.matchAll(/<VOUCHERTYPE\s+NAME="([^"]+)"[^>]*>[\s\S]*?<PARENT[^>]*>([^<]+)<\/PARENT>/gi);
+        for (const m of vtMatches) {
+          const name = m[1].trim();
+          const parent = m[2].trim().toLowerCase();
+          voucherTypes.push(name);
+          if (parent === 'sales') salesVoucherTypes.push(name);
+          if (parent === 'purchase') purchaseVoucherTypes.push(name);
+        }
+        cachedVoucherTypes = {
+          company,
+          fetchedAt: now,
+          salesVoucherTypes: salesVoucherTypes.length > 0 ? salesVoucherTypes : ['Sales', 'Sales - Manual Series'],
+          purchaseVoucherTypes: purchaseVoucherTypes.length > 0 ? purchaseVoucherTypes : ['Purchase', 'Purchase Trade', 'Purchase Exps GST', 'Purchase General'],
+          voucherTypes: voucherTypes.length > 0 ? voucherTypes : ['Sales', 'Purchase']
+        };
+      } catch (_) {
+        // Keep cached voucher types if VTCol temporarily timed out
+      }
     }
 
     const statusObj = {
       tallyOnline: true,
       company,
       port: TALLY_PORT,
-      salesVoucherTypes: salesVoucherTypes.length > 0 ? salesVoucherTypes : ['Sales', 'Sales - Manual Series'],
-      purchaseVoucherTypes: purchaseVoucherTypes.length > 0 ? purchaseVoucherTypes : ['Purchase', 'Purchase Trade', 'Purchase Exps GST', 'Purchase General'],
-      voucherTypes: voucherTypes.length > 0 ? voucherTypes : ['Sales', 'Purchase'],
+      salesVoucherTypes: cachedVoucherTypes.salesVoucherTypes,
+      purchaseVoucherTypes: cachedVoucherTypes.purchaseVoucherTypes,
+      voucherTypes: cachedVoucherTypes.voucherTypes,
       lastHeartbeat: new Date().toISOString()
     };
-
-    await prisma.systemSetting.upsert({
-      where: { key: 'tally_sync_agent_status' },
-      update: { value: JSON.stringify(statusObj) },
-      create: { key: 'tally_sync_agent_status', value: JSON.stringify(statusObj) }
-    });
+    lastKnownOnlineStatus = statusObj;
+    await upsertHeartbeatStatus(statusObj);
   } catch (err) {
-    try {
-      const offlineObj = {
-        tallyOnline: false,
-        port: TALLY_PORT,
-        error: err.message,
+    consecutiveTallyFailures++;
+    // Ignore a single transient timeout if Tally was momentarily busy saving/printing
+    if (consecutiveTallyFailures === 1 && lastKnownOnlineStatus && isTransientTallyError(err) && !String(err.message || '').includes('ECONNREFUSED')) {
+      await upsertHeartbeatStatus({
+        ...lastKnownOnlineStatus,
         lastHeartbeat: new Date().toISOString()
-      };
-      await prisma.systemSetting.upsert({
-        where: { key: 'tally_sync_agent_status' },
-        update: { value: JSON.stringify(offlineObj) },
-        create: { key: 'tally_sync_agent_status', value: JSON.stringify(offlineObj) }
       });
-    } catch (_) {}
+      return;
+    }
+
+    await upsertHeartbeatStatus({
+      tallyOnline: false,
+      port: TALLY_PORT,
+      error: err.message,
+      lastHeartbeat: new Date().toISOString()
+    });
   }
 }
 
@@ -329,15 +406,31 @@ async function main() {
     process.exit(0);
   }
 
-  // Periodic heartbeat every 5 seconds for rapid connection status detection
-  setInterval(sendHeartbeat, 5000);
+  // Sequential non-overlapping heartbeat every 10 seconds
+  const heartbeatLoop = async () => {
+    try {
+      await sendHeartbeat();
+    } catch (err) {
+      console.error('[Tally Worker] Heartbeat loop error:', err.message);
+    }
+    setTimeout(heartbeatLoop, 10000);
+  };
+  setTimeout(heartbeatLoop, 10000);
 
   console.log('[Tally Worker] Watching for pending vouchers from OMS Cloud (every 2s)...');
   const poll = async () => {
     try {
       await processPendingJobs();
+      consecutiveDbErrors = 0;
     } catch (err) {
       console.error('[Tally Worker] Polling error:', err.message);
+      if (String(err.message || '').toLowerCase().includes('prisma') || String(err.message || '').toLowerCase().includes('connect')) {
+        consecutiveDbErrors++;
+        if (consecutiveDbErrors >= 3) {
+          console.error('[Tally Worker] Fatal error: Persistent DB connection loss, exiting for clean respawn.');
+          process.exit(1);
+        }
+      }
     }
     setTimeout(poll, 2000);
   };

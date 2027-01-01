@@ -2063,6 +2063,17 @@ namespace SMFlowSyncAgent
                                 }
                             });
 
+                            // Read stderr asynchronously so pipe buffers never deadlock stdout
+                            proc.ErrorDataReceived += (sErr, eErr) =>
+                            {
+                                if (!string.IsNullOrWhiteSpace(eErr.Data))
+                                {
+                                    string el = eErr.Data;
+                                    InvokeAction(() => AppendLog("      [Tally Queue Error] " + el.Trim(), ColorRose));
+                                }
+                            };
+                            proc.BeginErrorReadLine();
+
                             string line;
                             while ((line = proc.StandardOutput.ReadLine()) != null)
                             {
@@ -2082,16 +2093,6 @@ namespace SMFlowSyncAgent
                                         AppendLog("      [>] " + l.Trim(), ColorCyan);
                                     }
                                 });
-                            }
-
-                            string errLine;
-                            while ((errLine = proc.StandardError.ReadLine()) != null)
-                            {
-                                string el = errLine;
-                                if (!string.IsNullOrWhiteSpace(el))
-                                {
-                                    InvokeAction(() => AppendLog("      [Tally Queue Error] " + el.Trim(), ColorRose));
-                                }
                             }
 
                             proc.WaitForExit();
