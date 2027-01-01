@@ -21,7 +21,7 @@ export default defineEventHandler((event) => {
     "frame-ancestors 'self'",
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self'"
+    path.startsWith('/api/mcp/oauth/authorize') ? "form-action 'self' https:" : "form-action 'self'"
   ]
 
   if (isProd) {
