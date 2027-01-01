@@ -125,9 +125,9 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       prisma.order.count({ where: { parentOrderId: null, createdAt: { gte: startOfToday } } }),
       prisma.order.count({ where: { parentOrderId: { not: null }, createdAt: { gte: startOfToday } } }),
       prisma.order.count({ where: { parentOrderId: null, isApproved: false } }),
-      prisma.packingStatus.count({ where: { status: { notIn: ['PACKED', 'COMPLETED'] } } }),
+      prisma.packingStatus.count({ where: { status: { not: 'PACKED' } } }),
       prisma.billingStatus.count({ where: { status: { not: 'GENERATED' } } }),
-      prisma.deliveryStatus.count({ where: { status: { in: ['OUT_FOR_DELIVERY', 'DISPATCHED'] } } }),
+      prisma.deliveryStatus.count({ where: { status: 'DISPATCHED' } }),
       prisma.deliveryStatus.count({ where: { status: 'DELIVERED', ackReceived: false } })
     ])
 
