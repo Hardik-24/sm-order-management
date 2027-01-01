@@ -3,7 +3,6 @@ import { timingSafeEqual } from 'node:crypto'
 import { prisma } from '~~/server/utils/prisma'
 
 const PROTOCOL_VERSION = '2025-03-26'
-const MAX_ROWS = 100
 
 function constantTimeEquals(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8')
@@ -51,90 +50,21 @@ function safeJson(value: unknown): string {
   )
 }
 
-function validateReadOnlySql(rawSql: string): { ok: true; sql: string } | { ok: false; error: string } {
-  if (!rawSql || typeof rawSql !== 'string') {
-    return { ok: false, error: 'sql must be a non-empty string.' }
-  }
-
-  // Strip trailing semicolons and leading whitespace
-  const cleaned = rawSql.trim().replace(/;+\s*$/, '').trim()
-  if (!cleaned) {
-    return { ok: false, error: 'sql must not be empty.' }
-  }
-
-  // Reject multiple statements
-  if (cleaned.includes(';')) {
-    return { ok: false, error: 'Only a single SQL statement is allowed.' }
-  }
-
-  // Strip string literals & comments for keyword safety check
-  const stripped = cleaned
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/--[^\r\n]*/g, ' ')
-    .replace(/'(?:''|[^'])*'/g, "''")
-    .trim()
-
-  if (!/^(select|with)\b/i.test(stripped)) {
-    return { ok: false, error: 'Only SELECT or WITH (CTE) read-only queries are allowed.' }
-  }
-
-  const forbidden = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|call|do|execute|vacuum|analyze|reindex|cluster|lock|set\s+role|reset\s+role)\b/i
-  if (forbidden.test(stripped)) {
-    return { ok: false, error: 'Write, DDL, or privileged SQL keywords are blocked.' }
-  }
-
-  // Enforce a hard row cap to protect egress and memory
-  const boundedSql = `SELECT * FROM (${cleaned}) AS _mcp_sub LIMIT ${MAX_ROWS}`
-  return { ok: true, sql: boundedSql }
-}
-
-async function runReadOnlySql(sql: string) {
-  const validated = validateReadOnlySql(sql)
-  if (!validated.ok) {
-    throw new Error(validated.error)
-  }
-
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe(`SET TRANSACTION READ ONLY`)
-    await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '5000'`)
-    return tx.$queryRawUnsafe(validated.sql)
-  })
-}
-
+// Curated, privacy-safe tools only: no raw SQL, no user/auth tables, no rates/margins/amounts, no PII beyond customer name.
 const TOOLS = [
   {
-    name: 'get_schema_overview',
+    name: 'get_daily_counts',
     description:
-      'List all public PostgreSQL tables and their columns/types in SM Flow (OMS, Busy, Tally). Call this first before writing SQL.',
+      'Get aggregate operational counts for today and current pending pipeline stages (orders, batches, packing, billing, delivery, ack pending). Returns pure counts only.',
     inputSchema: {
       type: 'object',
-      properties: {
-        tableFilter: {
-          type: 'string',
-          description: 'Optional substring to filter table names (e.g. "order", "busy", "tally").'
-        }
-      }
-    }
-  },
-  {
-    name: 'query_readonly_sql',
-    description:
-      'Execute a strictly read-only PostgreSQL SELECT/WITH query against SM Flow (OMS, Busy, Tally) with a 5s timeout and 100-row limit.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        sql: {
-          type: 'string',
-          description: 'A single PostgreSQL SELECT or WITH query.'
-        }
-      },
-      required: ['sql']
+      properties: {}
     }
   },
   {
     name: 'get_orders_summary',
     description:
-      'Fetch a clean summary of recent OMS orders or batches with customer, totals, and packing/billing/delivery status.',
+      'Fetch recent OMS orders or batches with orderNumber, customer name, dates, and Packing/Billing/Delivery status (no amounts, rates, or contact details).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -148,7 +78,7 @@ const TOOLS = [
   {
     name: 'get_busy_tally_reconciliation',
     description:
-      'Compare recent Busy vouchers against Tally posted status and the Tally voucher queue (PENDING/FAILED/SUCCESS).',
+      'Compare recent Busy vouchers (voucher number, type, date, customer name) against Tally posted status and the Tally voucher queue (no amounts or rates).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -167,7 +97,7 @@ const TOOLS = [
   {
     name: 'get_sync_health',
     description:
-      'Check Sync Agent & Tally connection status (tally_sync_agent_status), Busy sync status, and Tally voucher queue counts.',
+      'Check Sync Agent & Tally connection status (tally_sync_agent_status) and Tally voucher queue counts.',
     inputSchema: {
       type: 'object',
       properties: {}
@@ -176,31 +106,38 @@ const TOOLS = [
 ]
 
 async function executeTool(name: string, args: Record<string, any> = {}) {
-  if (name === 'get_schema_overview') {
-    const filter = typeof args.tableFilter === 'string' ? args.tableFilter.trim().toLowerCase() : ''
+  if (name === 'get_daily_counts') {
+    const startOfToday = new Date()
+    startOfToday.setHours(0, 0, 0, 0)
 
-    const groupedRows = await prisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(`SET TRANSACTION READ ONLY`)
-      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '5000'`)
-      return tx.$queryRawUnsafe(`
-        SELECT table_name, string_agg(column_name || ' (' || data_type || ')', ', ' ORDER BY ordinal_position) AS columns
-        FROM information_schema.columns
-        WHERE table_schema = 'public'
-        GROUP BY table_name
-        ORDER BY table_name
-      `)
-    }) as Array<{ table_name: string; columns: string }>
+    const [
+      ordersToday,
+      batchesToday,
+      pendingApproval,
+      packingPending,
+      billingReady,
+      outForDelivery,
+      ackPending
+    ] = await Promise.all([
+      prisma.order.count({ where: { parentOrderId: null, createdAt: { gte: startOfToday } } }),
+      prisma.order.count({ where: { parentOrderId: { not: null }, createdAt: { gte: startOfToday } } }),
+      prisma.order.count({ where: { parentOrderId: null, isApproved: false } }),
+      prisma.packingStatus.count({ where: { status: { notIn: ['PACKED', 'COMPLETED'] } } }),
+      prisma.billingStatus.count({ where: { status: { not: 'GENERATED' } } }),
+      prisma.deliveryStatus.count({ where: { status: { in: ['OUT_FOR_DELIVERY', 'DISPATCHED'] } } }),
+      prisma.deliveryStatus.count({ where: { status: 'DELIVERED', ackReceived: false } })
+    ])
 
-    const filtered = filter
-      ? groupedRows.filter((r) => r.table_name.toLowerCase().includes(filter))
-      : groupedRows
-
-    return { tableCount: filtered.length, tables: filtered }
-  }
-
-  if (name === 'query_readonly_sql') {
-    const rows = await runReadOnlySql(args.sql)
-    return { rowCount: Array.isArray(rows) ? rows.length : 0, maxRowsCap: MAX_ROWS, rows }
+    return {
+      date: startOfToday.toISOString().slice(0, 10),
+      ordersToday,
+      batchesToday,
+      pendingApproval,
+      packingPending,
+      billingPending: billingReady,
+      outForDelivery,
+      ackPending
+    }
   }
 
   if (name === 'get_orders_summary') {
@@ -222,21 +159,34 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       take: limit,
       orderBy: { createdAt: 'desc' },
       select: {
-        id: true,
         orderNumber: true,
-        parentOrderId: true,
         batchNumber: true,
         isBatchOnHold: true,
         isApproved: true,
-        totalAmount: true,
         createdAt: true,
-        customer: { select: { name: true, customerCode: true } },
+        customer: { select: { name: true } },
         packingStatus: { select: { status: true } },
         billingStatus: { select: { status: true, invoiceNumber: true } },
         deliveryStatus: { select: { status: true, ackReceived: true } }
       }
     })
-    return { count: orders.length, orders }
+
+    return {
+      count: orders.length,
+      orders: orders.map((o) => ({
+        orderNumber: o.orderNumber,
+        customerName: o.customer?.name || null,
+        batchNumber: o.batchNumber,
+        isBatchOnHold: o.isBatchOnHold,
+        isApproved: o.isApproved,
+        createdAt: o.createdAt,
+        packingStatus: o.packingStatus?.status || 'PENDING',
+        billingStatus: o.billingStatus?.status || 'PENDING',
+        invoiceNumber: o.billingStatus?.invoiceNumber || null,
+        deliveryStatus: o.deliveryStatus?.status || 'PENDING',
+        ackReceived: o.deliveryStatus?.ackReceived ?? false
+      }))
+    }
   }
 
   if (name === 'get_busy_tally_reconciliation') {
@@ -247,15 +197,15 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
     const [postedSetting, queueRows, busyVouchers] = await Promise.all([
       prisma.systemSetting.findUnique({ where: { key: 'BUSY_TALLY_POSTED_VOUCHERS' } }),
       prisma.$queryRawUnsafe(`
-        SELECT id, voucher_no AS "voucherNo", voucher_type AS "voucherType", status, error_message AS "errorMessage", updated_at AS "updatedAt"
+        SELECT voucher_no AS "voucherNo", voucher_type AS "voucherType", status, error_message AS "errorMessage", updated_at AS "updatedAt"
         FROM tally_voucher_queue
         ORDER BY updated_at DESC
         LIMIT 30
       `),
       prisma.$queryRawUnsafe(
         voucherType
-          ? `SELECT id, "voucherNo", "voucherType", "voucherDate", "customerName", "totalAmount" FROM busy_vouchers WHERE LOWER("voucherType") LIKE LOWER($1) ORDER BY "voucherDate" DESC LIMIT $2`
-          : `SELECT id, "voucherNo", "voucherType", "voucherDate", "customerName", "totalAmount" FROM busy_vouchers ORDER BY "voucherDate" DESC LIMIT $1`,
+          ? `SELECT "voucherNo", "voucherType", "voucherDate", "customerName" FROM busy_vouchers WHERE LOWER("voucherType") LIKE LOWER($1) ORDER BY "voucherDate" DESC LIMIT $2`
+          : `SELECT "voucherNo", "voucherType", "voucherDate", "customerName" FROM busy_vouchers ORDER BY "voucherDate" DESC LIMIT $1`,
         ...(voucherType ? [`%${voucherType}%`, limit] : [limit])
       )
     ])
@@ -268,9 +218,11 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
     }
 
     const enriched = (busyVouchers as any[]).map((v) => ({
-      ...v,
-      postedToTally: Boolean(postedMap[v.voucherNo]),
-      tallyInfo: postedMap[v.voucherNo] || null
+      voucherNo: v.voucherNo,
+      voucherType: v.voucherType,
+      voucherDate: v.voucherDate,
+      customerName: v.customerName || null,
+      postedToTally: Boolean(postedMap[v.voucherNo])
     }))
 
     return {
@@ -294,7 +246,7 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       try {
         agentStatus = JSON.parse(agentSetting.value)
       } catch {
-        agentStatus = agentSetting.value
+        agentStatus = null
       }
     }
 
@@ -302,7 +254,11 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
     return {
       tallyAgent: agentStatus
         ? {
-            ...agentStatus,
+            tallyOnline: Boolean(agentStatus.tallyOnline),
+            company: agentStatus.company || null,
+            port: agentStatus.port || 9000,
+            error: agentStatus.error || null,
+            lastHeartbeat: agentStatus.lastHeartbeat || null,
             heartbeatAgeSeconds: lastHb ? Math.round((Date.now() - lastHb) / 1000) : null,
             isFresh: lastHb ? Date.now() - lastHb < 60000 : false
           }
@@ -325,7 +281,6 @@ async function handleRpcMessage(msg: any): Promise<any | null> {
 
   const hasId = msg.id !== undefined && msg.id !== null
 
-  // Notifications have no id and require no JSON-RPC response body
   if (msg.method.startsWith('notifications/') || !hasId) {
     return null
   }
@@ -340,7 +295,7 @@ async function handleRpcMessage(msg: any): Promise<any | null> {
           capabilities: { tools: {} },
           serverInfo: {
             name: 'smflow-readonly-mcp',
-            version: '1.0.0'
+            version: '1.1.0'
           }
         }
       }
@@ -398,7 +353,6 @@ async function handleRpcMessage(msg: any): Promise<any | null> {
 export default defineEventHandler(async (event) => {
   const method = getMethod(event)
 
-  // Allow CORS preflight if a web MCP inspector tests the endpoint
   if (method === 'OPTIONS') {
     setResponseStatus(event, 204)
     return ''
@@ -410,7 +364,6 @@ export default defineEventHandler(async (event) => {
     return { error: auth.message }
   }
 
-  // Stateless StreamableHTTP server: GET returns 405 unless health probe requested
   if (method === 'GET') {
     const q = getQuery(event)
     if (q.health === '1') {
