@@ -1,8 +1,15 @@
-import { defineEventHandler, getHeader, getMethod, getQuery, readBody, setResponseHeader, setResponseStatus } from 'h3'
+import { defineEventHandler, getHeader, getMethod, getQuery, getRequestIP, readBody, setResponseHeader, setResponseStatus } from 'h3'
 import { timingSafeEqual } from 'node:crypto'
 import { prisma } from '~~/server/utils/prisma'
 
 const PROTOCOL_VERSION = '2025-03-26'
+const MAX_AUTH_FAILURES = 5
+const LOCKOUT_WINDOW_MS = 15 * 60 * 1000
+const failedAttemptsByIp = new Map<string, { count: number; resetAt: number }>()
+
+function getClientIp(event: any): string {
+  return (getRequestIP(event, { xForwardedFor: true }) || 'unknown').trim()
+}
 
 function constantTimeEquals(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8')
@@ -21,24 +28,34 @@ function isAuthorized(event: any): { ok: boolean; status: number; message: strin
     }
   }
 
+  const ip = getClientIp(event)
+  const now = Date.now()
+  const rec = failedAttemptsByIp.get(ip)
+  if (rec && now < rec.resetAt && rec.count >= MAX_AUTH_FAILURES) {
+    return {
+      ok: false,
+      status: 429,
+      message: 'Too many failed authentication attempts. Try again later.'
+    }
+  }
+
   const authHeader = (getHeader(event, 'authorization') || '').trim()
   const headerToken = (getHeader(event, 'x-mcp-token') || '').trim()
-  const query = getQuery(event)
-  const queryToken = typeof query.token === 'string' ? query.token.trim() : ''
 
   let candidate = ''
   if (authHeader.toLowerCase().startsWith('bearer ')) {
     candidate = authHeader.slice(7).trim()
   } else if (headerToken) {
     candidate = headerToken
-  } else if (queryToken) {
-    candidate = queryToken
   }
 
   if (!candidate || !constantTimeEquals(candidate, secret)) {
-    return { ok: false, status: 401, message: 'Unauthorized: invalid or missing MCP token.' }
+    const nextCount = rec && now < rec.resetAt ? rec.count + 1 : 1
+    failedAttemptsByIp.set(ip, { count: nextCount, resetAt: now + LOCKOUT_WINDOW_MS })
+    return { ok: false, status: 401, message: 'Unauthorized: invalid or missing MCP Bearer token.' }
   }
 
+  failedAttemptsByIp.delete(ip)
   return { ok: true, status: 200, message: 'OK' }
 }
 
