@@ -130,15 +130,16 @@ export default defineEventHandler(async (event) => {
     const user = email
       ? await prisma.user.findUnique({
           where: { email },
-          select: { id: true, email: true, role: true, passwordHash: true }
+          select: { id: true, email: true, role: true, isActive: true, password: true }
         })
       : null
 
     const validAdmin =
       user &&
+      user.isActive &&
       user.role === 'ADMIN' &&
-      user.passwordHash &&
-      (await verifyPassword(password, user.passwordHash))
+      user.password &&
+      (await verifyPassword(password, user.password))
 
     if (!validAdmin) {
       setResponseStatus(event, 401)
