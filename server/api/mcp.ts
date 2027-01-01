@@ -1,6 +1,6 @@
 import { defineEventHandler, getHeader, getMethod, getQuery, getRequestIP, readBody, setResponseHeader, setResponseStatus } from 'h3'
-import { timingSafeEqual } from 'node:crypto'
 import { prisma } from '~~/server/utils/prisma'
+import { constantTimeEquals, getOAuthConfig, verifyOAuthToken } from '~~/server/utils/mcpOAuth'
 
 const PROTOCOL_VERSION = '2025-03-26'
 const MAX_AUTH_FAILURES = 5
@@ -11,20 +11,16 @@ function getClientIp(event: any): string {
   return (getRequestIP(event, { xForwardedFor: true }) || 'unknown').trim()
 }
 
-function constantTimeEquals(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8')
-  const bufB = Buffer.from(b, 'utf8')
-  if (bufA.length !== bufB.length) return false
-  return timingSafeEqual(bufA, bufB)
-}
-
 function isAuthorized(event: any): { ok: boolean; status: number; message: string } {
   const secret = (process.env.MCP_SECRET_TOKEN || '').trim()
-  if (!secret) {
+  const oauth = getOAuthConfig()
+  const oauthConfigured = Boolean(oauth.clientId && oauth.clientSecret)
+
+  if (!secret && !oauthConfigured) {
     return {
       ok: false,
       status: 503,
-      message: 'MCP endpoint is disabled: MCP_SECRET_TOKEN is not configured.'
+      message: 'MCP endpoint is disabled: configure MCP OAuth or MCP_SECRET_TOKEN.'
     }
   }
 
@@ -49,7 +45,10 @@ function isAuthorized(event: any): { ok: boolean; status: number; message: strin
     candidate = headerToken
   }
 
-  if (!candidate || !constantTimeEquals(candidate, secret)) {
+  const validStatic = Boolean(secret && candidate && constantTimeEquals(candidate, secret))
+  const validOAuth = Boolean(oauthConfigured && candidate && verifyOAuthToken(candidate, 'access'))
+
+  if (!validStatic && !validOAuth) {
     const nextCount = rec && now < rec.resetAt ? rec.count + 1 : 1
     failedAttemptsByIp.set(ip, { count: nextCount, resetAt: now + LOCKOUT_WINDOW_MS })
     return { ok: false, status: 401, message: 'Unauthorized: invalid or missing MCP Bearer token.' }
