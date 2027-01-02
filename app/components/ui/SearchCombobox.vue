@@ -2,16 +2,21 @@
   <div ref="containerRef" class="relative w-full">
     <!-- The Unified Combobox Input Field -->
     <div 
-      class="group relative flex items-center w-full transition-all duration-150 rounded-xl border bg-slate-50/70 hover:bg-slate-50 focus-within:bg-white"
+      class="group relative flex items-center w-full transition-all duration-150"
       :class="[
-        isOpen 
-          ? 'border-[#1b3b5f] ring-2 ring-[#1b3b5f]/15 shadow-sm' 
-          : 'border-slate-200/90 hover:border-slate-300 shadow-2xs',
+        tableCell
+          ? 'rounded-none border-0 bg-transparent hover:bg-[#1b3b5f]/5 focus-within:bg-[#1b3b5f]/5 focus-within:ring-1 focus-within:ring-inset focus-within:ring-[#1b3b5f]'
+          : [
+              'rounded-xl border bg-slate-50/70 hover:bg-slate-50 focus-within:bg-white',
+              isOpen 
+                ? 'border-[#1b3b5f] ring-2 ring-[#1b3b5f]/15 shadow-sm' 
+                : 'border-slate-200/90 hover:border-slate-300 shadow-2xs'
+            ],
         disabled ? 'opacity-60 bg-gray-100 cursor-not-allowed' : ''
       ]"
     >
       <!-- Left Search / Brand Icon -->
-      <div class="pl-3 pr-1.5 flex items-center justify-center text-slate-400 group-focus-within:text-[#1b3b5f] pointer-events-none shrink-0 transition-colors">
+      <div v-if="!tableCell" class="pl-3 pr-1.5 flex items-center justify-center text-slate-400 group-focus-within:text-[#1b3b5f] pointer-events-none shrink-0 transition-colors">
         <component :is="iconComponent" class="w-4 h-4" />
       </div>
 
@@ -32,14 +37,15 @@
         autocorrect="off"
         autocapitalize="off"
         spellcheck="false"
-        class="w-full py-2.5 pr-8 bg-transparent text-xs sm:text-sm font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none truncate tracking-tight"
+        class="w-full bg-transparent text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none truncate"
+        :class="tableCell ? 'px-2 sm:px-2.5 py-2 pr-1 text-xs font-medium' : 'py-2.5 pr-8 text-xs sm:text-sm font-bold tracking-tight'"
       />
 
       <!-- Right Action Icons: Clear (X) or Dropdown Arrow -->
-      <div class="pr-2.5 flex items-center gap-1 shrink-0">
+      <div class="flex items-center gap-1 shrink-0" :class="tableCell ? 'pr-1.5' : 'pr-2.5'">
         <!-- Clear button when a selection or search text exists -->
         <button
-          v-if="(modelValue || searchQuery) && !disabled"
+          v-if="!tableCell && (modelValue || searchQuery) && !disabled"
           type="button"
           tabindex="-1"
           @click.stop="clearSelection"
@@ -75,8 +81,11 @@
       <div
         v-if="isOpen"
         ref="dropdownRef"
-        class="fixed bg-white border border-slate-200/90 rounded-2xl shadow-2xl z-[99999] overflow-hidden flex flex-col will-change-transform animate-in fade-in zoom-in-95 duration-100"
-        :class="isFlippedUp ? 'origin-bottom' : 'origin-top'"
+        class="fixed bg-white border shadow-2xl z-[99999] overflow-hidden flex flex-col will-change-transform animate-in fade-in zoom-in-95 duration-100"
+        :class="[
+          isFlippedUp ? 'origin-bottom' : 'origin-top',
+          tableCell ? 'rounded-lg border-slate-300' : 'rounded-2xl border-slate-200/90'
+        ]"
         :style="dropdownStyle"
         @click.stop
       >
@@ -106,7 +115,10 @@
             <!-- Line 1: Primary Label & Badges -->
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-                <span class="text-xs sm:text-sm font-extrabold tracking-tight truncate leading-snug">
+                <span
+                  class="truncate leading-snug"
+                  :class="tableCell ? 'text-xs font-medium' : 'text-xs sm:text-sm font-extrabold tracking-tight'"
+                >
                   {{ option.label }}
                 </span>
                 
@@ -226,13 +238,15 @@ const props = withDefaults(
     placeholder?: string
     disabled?: boolean
     icon?: any
+    tableCell?: boolean
   }>(),
   {
     modelValue: '',
     options: () => [],
     placeholder: 'Search...',
     disabled: false,
-    icon: null
+    icon: null,
+    tableCell: false
   }
 )
 
@@ -348,6 +362,9 @@ const openDropdown = () => {
   updatePosition()
   nextTick(() => {
     updatePosition()
+    if (listRef.value) {
+      listRef.value.scrollTop = 0
+    }
   })
 }
 

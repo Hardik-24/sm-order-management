@@ -13,7 +13,7 @@
         isOpen ? 'border-[#1b3b5f] ring-2 ring-[#1b3b5f]/20' : 'border-gray-300'
       ]"
     >
-      <span class="block w-full text-left line-clamp-2" :title="displayLabel">{{ displayLabel }}</span>
+      <span class="block w-full text-left" :class="compact ? 'truncate' : 'line-clamp-2'" :title="displayLabel">{{ displayLabel }}</span>
       <ChevronDown class="w-4 h-4 text-gray-400 shrink-0 ml-2 transition-transform duration-200" :class="{ 'rotate-180': isOpen }" />
     </div>
 
@@ -47,8 +47,11 @@
         <div 
           v-if="isOpen" 
           ref="dropdownRef"
-          class="fixed bg-white border border-gray-200 rounded-xl shadow-2xl z-[99999] overflow-hidden flex flex-col will-change-transform"
-          :class="isFlippedUp ? 'origin-bottom' : 'origin-top'"
+          class="fixed bg-white border shadow-2xl z-[99999] overflow-hidden flex flex-col will-change-transform"
+          :class="[
+            isFlippedUp ? 'origin-bottom' : 'origin-top',
+            compact ? 'rounded-lg border-slate-300' : 'rounded-xl border-gray-200'
+          ]"
           :style="dropdownStyle"
           @click.stop
         >
@@ -67,7 +70,8 @@
                 autocorrect="off"
                 autocapitalize="off"
                 spellcheck="false"
-                class="w-full pl-8 pr-3 py-1.5 border border-gray-200 rounded-md text-sm focus:outline-none focus:border-[#1b3b5f] focus:ring-1 focus:ring-[#1b3b5f] bg-white text-gray-900"
+                class="w-full pl-8 pr-3 py-1.5 border border-gray-200 rounded-md focus:outline-none focus:border-[#1b3b5f] focus:ring-1 focus:ring-[#1b3b5f] bg-white text-gray-900"
+                :class="compact ? 'text-xs' : 'text-sm'"
                 @click.stop
               />
             </div>
@@ -80,12 +84,15 @@
             v-for="(option, index) in visibleOptions" 
             :key="option.value ?? index"
             @click="selectOption(option.value)"
-            class="px-3 py-2 text-sm rounded-lg cursor-pointer flex flex-col justify-center transition-colors"
-            :class="{
-              'text-[#1b3b5f] font-semibold bg-[#1b3b5f]/5': modelValue === option.value,
-              'bg-gray-100': focusedIndex === index && modelValue !== option.value,
-              'hover:bg-gray-50': focusedIndex !== index
-            }"
+            class="cursor-pointer flex flex-col justify-center transition-colors"
+            :class="[
+              compact ? 'px-2.5 py-1.5 text-xs rounded-md' : 'px-3 py-2 text-sm rounded-lg',
+              {
+                'text-[#1b3b5f] font-semibold bg-[#1b3b5f]/5': modelValue === option.value,
+                'bg-gray-100': focusedIndex === index && modelValue !== option.value,
+                'hover:bg-gray-50': focusedIndex !== index
+              }
+            ]"
             @mouseenter="onMouseEnter($event, option, index)"
             @mouseleave="onMouseLeave"
           >
@@ -130,7 +137,7 @@
               </div>
             </div>
           </li>
-          <li v-if="filteredOptions.length === 0" class="px-3 py-4 text-sm text-center text-gray-500">
+          <li v-if="filteredOptions.length === 0" class="px-3 py-4 text-center text-gray-500" :class="compact ? 'text-xs' : 'text-sm'">
             No options found.
           </li>
         </ul>
@@ -185,6 +192,7 @@ const props = defineProps<{
   searchable?: boolean
   searchPlaceholder?: string
   triggerClass?: string
+  compact?: boolean
 }>()
 
 const emit = defineEmits(['update:modelValue'])
@@ -374,7 +382,9 @@ const toggleOpen = () => {
       } else if (hiddenFocus.value) {
         hiddenFocus.value.focus({ preventScroll: true })
       }
-      scrollToFocused()
+      if (listRef.value) {
+        listRef.value.scrollTop = 0
+      }
     })
   } else {
     isOpen.value = false

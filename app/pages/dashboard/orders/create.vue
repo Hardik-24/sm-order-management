@@ -1097,26 +1097,27 @@ onUnmounted(() => {
         <div class="text-xs font-semibold text-slate-700">Loading customers &amp; products...</div>
       </div>
 
-      <form v-else @submit.prevent="submitOrder" class="space-y-3 text-xs">
+      <form v-else @submit.prevent="submitOrder" class="-mx-1.5 sm:mx-0 space-y-3 text-xs">
         <!-- Table 1: Customer & Order Details (Strict Vertical Excel Grid — Same on Mobile & Desktop) -->
         <div class="bg-white border border-slate-300 rounded-xl overflow-hidden shadow-xs text-xs divide-y divide-slate-200">
           <!-- Row 1: Customer Name (+ Custom toggle) -->
           <div class="flex items-stretch">
-            <span class="w-[76px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+            <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
               Customer<span class="text-rose-600 ml-0.5">*</span>
             </span>
-            <div v-if="!isCustomCustomer" class="flex-1 min-w-0 flex items-center gap-1.5 px-1 py-0.5">
+            <div v-if="!isCustomCustomer" class="flex-1 min-w-0 flex items-center gap-1.5">
               <SearchCombobox
                 :modelValue="form.customerId"
                 @update:modelValue="val => { form.customerId = val; onCustomerChange() }"
                 @select="onCustomerChange"
                 :options="customerOptions"
                 :placeholder="pendingCustomers && !customerOptions.length ? 'Loading...' : 'Search customer...'"
-                class="flex-1 min-w-0 [&>div>div]:!border-0 [&>div>div]:!rounded-none [&>div>div]:!shadow-none [&>div>div]:!bg-transparent [&>div>div]:!py-1.5"
+                :tableCell="true"
+                class="flex-1 min-w-0"
               />
               <span
                 v-if="selectedCustomer"
-                class="hidden sm:inline-block px-1.5 py-0.5 rounded text-xs font-semibold border shrink-0"
+                class="hidden sm:inline-block mr-1.5 px-1.5 py-0.5 rounded text-xs font-semibold border shrink-0"
                 :class="getPrivilegeBadgeStyle(selectedCustomer.privilegeTier || 'BRONZE')"
               >
                 {{ selectedCustomer.privilegeTier || 'BRONZE' }}
@@ -1149,26 +1150,29 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <!-- Row 2: Address (Right below Customer) -->
+          <!-- Row 2: Address (Saved Address selector stacked above editable Address input) -->
           <div class="flex items-stretch">
-            <span class="w-[76px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+            <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
               Address
             </span>
-            <input
-              type="text"
-              v-model="form.deliveryAddress"
-              :required="!isCustomCustomer"
-              placeholder="Delivery address, site or landmark..."
-              class="flex-1 min-w-0 px-2 sm:px-3 py-2 bg-transparent text-xs text-slate-900 focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
-            />
-            <div v-if="!isCustomCustomer && addressOptions.length" class="border-l border-slate-200 bg-slate-50 shrink-0 w-24 sm:w-32 flex items-center">
-              <CustomSelect
-                :modelValue="form.deliveryAddressId"
-                @update:modelValue="onAddressSelect"
-                :options="addressOptions"
-                placeholder="Saved"
-                triggerClass="!border-0 !rounded-none !ring-0 px-2 py-2 text-xs font-medium text-[#1b3b5f] bg-transparent hover:bg-[#1b3b5f]/5"
-                class="w-full"
+            <div class="flex-1 min-w-0 flex flex-col divide-y divide-slate-200">
+              <div v-if="!isCustomCustomer && addressOptions.length" class="w-full bg-slate-50/70">
+                <CustomSelect
+                  :modelValue="form.deliveryAddressId"
+                  @update:modelValue="onAddressSelect"
+                  :options="addressOptions"
+                  :compact="true"
+                  placeholder="Select saved address..."
+                  triggerClass="!border-0 !rounded-none !ring-0 px-2 sm:px-3 py-1.5 text-xs font-medium text-[#1b3b5f] bg-transparent hover:bg-[#1b3b5f]/5"
+                  class="w-full"
+                />
+              </div>
+              <input
+                type="text"
+                v-model="form.deliveryAddress"
+                :required="!isCustomCustomer"
+                placeholder="Delivery address, site or landmark..."
+                class="w-full min-w-0 px-2 sm:px-3 py-2 bg-transparent text-xs text-slate-900 focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
               />
             </div>
           </div>
@@ -1176,7 +1180,7 @@ onUnmounted(() => {
           <!-- Row 3: Salesperson & Dispatch Mode -->
           <div class="grid grid-cols-2 divide-x divide-slate-200">
             <div class="flex items-stretch min-w-0">
-              <span class="w-[76px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+              <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
                 <span class="sm:hidden">Sales</span>
                 <span class="hidden sm:inline">Salesperson</span>
               </span>
@@ -1186,6 +1190,7 @@ onUnmounted(() => {
                   :modelValue="form.salesPersonId || user?.id || ''"
                   @update:modelValue="val => form.salesPersonId = val || user?.id || ''"
                   :options="salesPersonOptions"
+                  :compact="true"
                   placeholder="Select..."
                   triggerClass="!border-0 !rounded-none !ring-0 px-2 sm:px-2.5 py-2 text-xs text-slate-900 bg-transparent hover:bg-[#1b3b5f]/5"
                   class="flex-1 min-w-0"
@@ -1200,7 +1205,7 @@ onUnmounted(() => {
               </div>
             </div>
             <div class="flex items-stretch min-w-0">
-              <span class="w-[76px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+              <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
                 Dispatch
               </span>
               <div class="flex-1 min-w-0">
@@ -1212,6 +1217,7 @@ onUnmounted(() => {
                     { value: 'PARTY_VEHICLE', label: 'Party Pickup' },
                     { value: 'THIRD_PARTY', label: '3rd Party' }
                   ]"
+                  :compact="true"
                   placeholder="Mode..."
                   triggerClass="!border-0 !rounded-none !ring-0 px-2 sm:px-2.5 py-2 text-xs text-slate-900 bg-transparent hover:bg-[#1b3b5f]/5"
                   class="w-full"
@@ -1223,7 +1229,7 @@ onUnmounted(() => {
           <!-- Row 4: Payment Terms & Required Date -->
           <div class="grid grid-cols-2 divide-x divide-slate-200">
             <div class="flex items-stretch min-w-0">
-              <span class="w-[76px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+              <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
                 Terms<span class="text-rose-600 ml-0.5">*</span>
               </span>
               <div class="flex-1 min-w-0">
@@ -1231,6 +1237,7 @@ onUnmounted(() => {
                   :modelValue="form.paymentTerms"
                   @update:modelValue="val => form.paymentTerms = val"
                   :options="paymentTermsOptions"
+                  :compact="true"
                   placeholder="Select..."
                   triggerClass="!border-0 !rounded-none !ring-0 px-2 sm:px-2.5 py-2 text-xs text-slate-900 bg-transparent hover:bg-[#1b3b5f]/5"
                   class="w-full"
@@ -1238,7 +1245,7 @@ onUnmounted(() => {
               </div>
             </div>
             <div class="flex items-stretch min-w-0">
-              <span class="w-[76px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+              <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
                 Req. Date
               </span>
               <input
@@ -1252,7 +1259,7 @@ onUnmounted(() => {
           <!-- Row 5: PO Number & Urgent Checkbox -->
           <div class="grid grid-cols-2 divide-x divide-slate-200">
             <div class="flex items-stretch min-w-0">
-              <span class="w-[76px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+              <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
                 PO #
               </span>
               <input
@@ -1263,7 +1270,7 @@ onUnmounted(() => {
               />
             </div>
             <div class="flex items-stretch min-w-0">
-              <span class="w-[76px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+              <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
                 Priority
               </span>
               <label class="flex-1 flex items-center gap-1.5 px-2 sm:px-2.5 py-2 cursor-pointer select-none hover:bg-rose-50/40 whitespace-nowrap">
@@ -1275,7 +1282,7 @@ onUnmounted(() => {
 
           <!-- Row 6: Full-Width Order Note -->
           <div class="flex items-stretch">
-            <span class="w-[76px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+            <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
               <span class="sm:hidden">Note</span>
               <span class="hidden sm:inline">Order Note</span>
             </span>
@@ -1360,7 +1367,8 @@ onUnmounted(() => {
                             @update:modelValue="val => { item.productId = val; onProductChange(idx) }"
                             :options="item.isService ? serviceProductOptions : productOptions"
                             :placeholder="pendingProducts && !productOptions.length ? 'Loading...' : (item.isService ? 'Search service...' : 'Search product...')"
-                            class="w-full"
+                            :tableCell="true"
+                            class="w-full border border-slate-200 rounded"
                           />
                           <div v-if="getSelectedProduct(item.productId)" class="mt-1 leading-snug break-words">
                             <span class="font-medium text-slate-900">{{ getSelectedProduct(item.productId)?.name }}</span>
@@ -1481,7 +1489,7 @@ onUnmounted(() => {
 
                   <!-- Line Total -->
                   <td class="py-2 px-3 text-right text-xs font-semibold tabular-nums text-slate-900 border-r border-slate-200 align-middle whitespace-nowrap">
-                    {{ formatCurrency(getItemTotal(item)) }}
+                    {{ formatCurrency(calculateItemTotals(item).total) }}
                   </td>
 
                   <!-- Delete -->
