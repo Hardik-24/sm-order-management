@@ -20,8 +20,19 @@
         <component :is="iconComponent" class="w-4 h-4" />
       </div>
 
+      <!-- Wrapped Display for Selected Table Cell (Tap to search/edit) -->
+      <div
+        v-if="tableCell && !isEditing && displayLabel"
+        @click="toggleDropdown"
+        class="w-full px-2 sm:px-2.5 py-2 pr-1 text-slate-900 whitespace-normal break-words leading-snug cursor-pointer"
+        :class="tableCellTextClass || 'text-xs font-medium'"
+      >
+        {{ displayLabel }}
+      </div>
+
       <!-- Live Text Input (Tap to type immediately!) -->
       <input
+        v-show="!(tableCell && !isEditing && displayLabel)"
         ref="inputRef"
         type="text"
         :value="isEditing ? searchQuery : displayLabel"
@@ -38,7 +49,7 @@
         autocapitalize="off"
         spellcheck="false"
         class="w-full bg-transparent text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none truncate"
-        :class="tableCell ? 'px-2 sm:px-2.5 py-2 pr-1 text-xs font-medium' : 'py-2.5 pr-8 text-xs sm:text-sm font-bold tracking-tight'"
+        :class="tableCell ? ['px-2 sm:px-2.5 py-2 pr-1', tableCellTextClass || 'text-xs font-medium'] : 'py-2.5 pr-8 text-xs sm:text-sm font-bold tracking-tight'"
       />
 
       <!-- Right Action Icons: Clear (X) or Dropdown Arrow -->
@@ -242,6 +253,7 @@ const props = withDefaults(
     disabled?: boolean
     icon?: any
     tableCell?: boolean
+    tableCellTextClass?: string
   }>(),
   {
     modelValue: '',
@@ -249,7 +261,8 @@ const props = withDefaults(
     placeholder: 'Search...',
     disabled: false,
     icon: null,
-    tableCell: false
+    tableCell: false,
+    tableCellTextClass: ''
   }
 )
 
@@ -386,7 +399,9 @@ const toggleDropdown = () => {
     isEditing.value = true
     searchQuery.value = ''
     openDropdown()
-    inputRef.value?.focus()
+    nextTick(() => {
+      inputRef.value?.focus()
+    })
     ensureVisibleOnMobile()
   }
 }
