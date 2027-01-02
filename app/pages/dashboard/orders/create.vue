@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter, onBeforeRouteLeave } from 'vue-router'
-import { ArrowLeft, X, Plus, Trash2, Zap, MapPin, UserCheck, ShieldAlert, Award, FileText, IndianRupee, Truck, Car, AlertCircle, Package, PackageSearch, Loader2, Clock, Crown, Check, Tag, Calculator, ChevronRight, Database, Pencil, ChevronDown, ChevronUp, LayoutList, UserPlus } from 'lucide-vue-next'
+import { ArrowLeft, X, Plus, Trash2, Zap, MapPin, UserCheck, ShieldAlert, Award, FileText, IndianRupee, Truck, Car, AlertCircle, Package, PackageSearch, Loader2, Clock, Crown, Check, Tag, Calculator, ChevronRight, Database, Pencil, ChevronDown, ChevronUp, LayoutList, UserPlus, Table2 } from 'lucide-vue-next'
 import { formatCurrency, formatPriceExact, formatDate } from '~/lib/utils'
 import CustomSelect from '~/components/ui/CustomSelect.vue'
 import SearchCombobox from '~/components/ui/SearchCombobox.vue'
@@ -25,20 +25,31 @@ const itemsContainerRef = ref<HTMLElement | null>(null)
 const deliveryFieldRef = ref<HTMLElement | null>(null)
 const deliveryTextareaRef = ref<HTMLTextAreaElement | null>(null)
 
-// UI Mode State: 'modern' (Combobox + collapsing logistics + item sheet) vs 'classic' (Traditional full inline rows)
-// Defaults to 'classic'. If user switches to 'modern', preference is saved to localStorage.
-const uiMode = ref<'modern' | 'classic'>('classic')
+// UI Mode State: 'modern' vs 'classic' vs 'table' (Admin-only Excel Grid)
+const uiMode = ref<'modern' | 'classic' | 'table'>('classic')
+const isAdminUser = computed(() => user.value?.role === 'ADMIN')
 
 onMounted(() => {
   if (typeof window !== 'undefined') {
     const saved = localStorage.getItem('sm_order_form_layout')
     if (saved === 'classic' || saved === 'modern') {
       uiMode.value = saved
+    } else if (saved === 'table' && isAdminUser.value) {
+      uiMode.value = 'table'
     }
   }
 })
 
-const setUiMode = (mode: 'modern' | 'classic') => {
+watch(isAdminUser, (isAdmin) => {
+  if (!isAdmin && uiMode.value === 'table') {
+    uiMode.value = 'classic'
+  } else if (isAdmin && typeof window !== 'undefined' && localStorage.getItem('sm_order_form_layout') === 'table') {
+    uiMode.value = 'table'
+  }
+})
+
+const setUiMode = (mode: 'modern' | 'classic' | 'table') => {
+  if (mode === 'table' && !isAdminUser.value) return
   uiMode.value = mode
   if (typeof window !== 'undefined') {
     localStorage.setItem('sm_order_form_layout', mode)
@@ -1007,7 +1018,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="max-w-4xl mx-auto space-y-3.5 sm:space-y-6 md:space-y-8 pb-32 sm:pb-12">
+  <div class="mx-auto space-y-3.5 sm:space-y-6 md:space-y-8 pb-32 sm:pb-12" :class="uiMode === 'table' ? 'max-w-6xl' : 'max-w-4xl'">
     <!-- Top UI Mode Bar (Above Headers & Form) -->
     <div class="flex items-center justify-end">
       <div class="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs font-bold shadow-2xs select-none">
@@ -1031,10 +1042,506 @@ onUnmounted(() => {
           <LayoutList class="w-3.5 h-3.5" :class="uiMode === 'classic' ? 'text-white' : 'text-slate-400'" />
           <span>Classic UI</span>
         </button>
+        <button
+          v-if="isAdminUser"
+          type="button"
+          @click="setUiMode('table')"
+          class="px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer"
+          :class="uiMode === 'table' ? 'bg-[#1b3b5f] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+          title="Admin Excel Table View"
+        >
+          <Table2 class="w-3.5 h-3.5" :class="uiMode === 'table' ? 'text-white' : 'text-slate-400'" />
+          <span>Table UI</span>
+        </button>
       </div>
     </div>
 
     <QuickOrderModernForm v-if="uiMode === 'modern'" />
+
+    <!-- ── ADMIN-ONLY EXCEL TABLE UI ───────────────────────────────────────── -->
+    <template v-else-if="uiMode === 'table' && isAdminUser">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="handleManualBack('/dashboard/orders')"
+            class="w-8 h-8 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 flex items-center justify-center text-slate-600 transition-colors shrink-0 cursor-pointer"
+            title="Back to Orders"
+          >
+            <ArrowLeft class="w-4 h-4" />
+          </button>
+          <h1 class="text-sm font-bold tracking-tight text-[#1b3b5f]">Create Order — Table View</h1>
+          <span class="px-2 py-0.5 rounded bg-[#1b3b5f]/10 text-[#1b3b5f] text-xs font-semibold">Admin</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="handleManualBack('/dashboard/orders')"
+            class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            @click="submitOrder"
+            :disabled="isSubmitting || !form.items.length"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#1b3b5f] text-white hover:bg-[#152e4a] disabled:opacity-50 disabled:cursor-not-allowed transition shadow-xs cursor-pointer"
+          >
+            {{ isSubmitting ? 'Submitting...' : 'Submit Order' }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="isInitialCatalogLoading" class="bg-white rounded-xl border border-slate-300 p-10 flex flex-col items-center justify-center min-h-[40vh] text-center space-y-2">
+        <Loader2 class="w-6 h-6 animate-spin text-[#1b3b5f]" />
+        <div class="text-xs font-semibold text-slate-700">Loading customers &amp; products...</div>
+      </div>
+
+      <form v-else @submit.prevent="submitOrder" class="space-y-3 text-xs">
+        <!-- Table 1: Customer & Order Details (Strict Vertical Excel Grid — Same on Mobile & Desktop) -->
+        <div class="bg-white border border-slate-300 rounded-xl overflow-hidden shadow-xs text-xs divide-y divide-slate-200">
+          <!-- Row 1: Customer Name (+ Custom toggle) -->
+          <div class="flex items-stretch">
+            <span class="w-24 sm:w-28 px-2.5 sm:px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+              Customer<span class="text-rose-600 ml-0.5">*</span>
+            </span>
+            <div v-if="!isCustomCustomer" class="flex-1 min-w-0 flex items-center gap-1.5 px-1.5 py-1">
+              <SearchCombobox
+                :modelValue="form.customerId"
+                @update:modelValue="val => { form.customerId = val; onCustomerChange() }"
+                @select="onCustomerChange"
+                :options="customerOptions"
+                :placeholder="pendingCustomers && !customerOptions.length ? 'Loading customers...' : 'Search customer...'"
+                class="flex-1 min-w-0"
+              />
+              <span
+                v-if="selectedCustomer"
+                class="hidden sm:inline-block px-1.5 py-0.5 rounded text-xs font-semibold border shrink-0"
+                :class="getPrivilegeBadgeStyle(selectedCustomer.privilegeTier || 'BRONZE')"
+              >
+                {{ selectedCustomer.privilegeTier || 'BRONZE' }}
+              </span>
+            </div>
+            <div v-else class="flex-1 min-w-0 flex items-center divide-x divide-slate-200 bg-amber-50/40">
+              <input
+                type="text"
+                v-model="customCustomer.name"
+                required
+                placeholder="Custom party name..."
+                class="flex-1 min-w-0 px-2.5 py-2 bg-transparent text-xs font-semibold text-slate-900 focus:outline-none"
+              />
+              <input
+                type="text"
+                v-model="customCustomer.phone"
+                placeholder="Phone..."
+                class="w-24 sm:w-32 px-2 py-2 bg-transparent text-xs text-slate-900 tabular-nums focus:outline-none"
+              />
+              <span class="hidden sm:inline-block mr-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold shrink-0 whitespace-nowrap">
+                Not in Busy
+              </span>
+            </div>
+            <button
+              type="button"
+              @click="toggleCustomCustomer"
+              class="px-2.5 sm:px-3 py-2 border-l border-slate-200 text-xs font-semibold text-amber-700 hover:bg-amber-50 transition cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              {{ isCustomCustomer ? 'Database' : 'Custom' }}
+            </button>
+          </div>
+
+          <!-- Row 2: Address (Right below Customer) -->
+          <div class="flex items-stretch">
+            <span class="w-24 sm:w-28 px-2.5 sm:px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+              Address
+            </span>
+            <input
+              type="text"
+              v-model="form.deliveryAddress"
+              :required="!isCustomCustomer"
+              placeholder="Delivery address, site or landmark..."
+              class="flex-1 min-w-0 px-2.5 sm:px-3 py-2 bg-transparent text-xs text-slate-900 focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
+            />
+            <select
+              v-if="!isCustomCustomer && addressOptions.length"
+              :value="form.deliveryAddressId"
+              @change="onAddressSelect(($event.target as HTMLSelectElement).value)"
+              title="Pick saved address"
+              class="px-2 py-2 border-l border-slate-200 bg-slate-50 text-xs font-medium text-[#1b3b5f] cursor-pointer focus:outline-none shrink-0 max-w-[110px]"
+            >
+              <option value="">Saved ▾</option>
+              <option v-for="addr in addressOptions" :key="addr.value" :value="addr.value">
+                {{ addr.label }}
+              </option>
+            </select>
+          </div>
+
+          <!-- Row 3: Salesperson & Dispatch Mode -->
+          <div class="grid grid-cols-2 divide-x divide-slate-200">
+            <div class="flex items-stretch min-w-0">
+              <span class="w-24 sm:w-28 px-2.5 sm:px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+                Salesperson
+              </span>
+              <div class="flex-1 min-w-0 flex items-center px-1 py-0.5">
+                <SearchCombobox
+                  v-if="canCreateOnBehalf"
+                  :modelValue="form.salesPersonId || user?.id || ''"
+                  @update:modelValue="val => form.salesPersonId = val || user?.id || ''"
+                  :options="salesPersonOptions"
+                  placeholder="Salesperson..."
+                  class="flex-1 min-w-0"
+                />
+                <span v-else class="px-2 py-1.5 text-xs text-slate-800 truncate">{{ user?.name || '—' }}</span>
+                <span
+                  v-if="canCreateOnBehalf && form.salesPersonId && form.salesPersonId !== user?.id"
+                  class="hidden sm:inline-block ml-1 px-1.5 py-0.5 rounded bg-[#1b3b5f]/10 text-[#1b3b5f] text-xs font-semibold shrink-0 whitespace-nowrap"
+                >
+                  On Behalf
+                </span>
+              </div>
+            </div>
+            <div class="flex items-stretch min-w-0">
+              <span class="w-24 sm:w-28 px-2.5 sm:px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+                Dispatch
+              </span>
+              <select
+                v-model="form.vehicleMode"
+                class="w-full min-w-0 px-2 sm:px-3 py-2 bg-transparent text-xs text-slate-900 focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f] cursor-pointer"
+              >
+                <option value="OUR_FLEET">Our Vehicle</option>
+                <option value="PARTY_VEHICLE">Party Pickup</option>
+                <option value="THIRD_PARTY">3rd Party</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Row 4: Payment Terms & Required Date -->
+          <div class="grid grid-cols-2 divide-x divide-slate-200">
+            <div class="flex items-stretch min-w-0">
+              <span class="w-24 sm:w-28 px-2.5 sm:px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+                Terms<span class="text-rose-600 ml-0.5">*</span>
+              </span>
+              <select
+                v-model="form.paymentTerms"
+                class="w-full min-w-0 px-2 sm:px-3 py-2 bg-transparent text-xs text-slate-900 focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f] cursor-pointer"
+              >
+                <option value="">Select terms...</option>
+                <option v-for="pt in paymentTermsOptions" :key="pt.value" :value="pt.value">
+                  {{ pt.label }}
+                </option>
+              </select>
+            </div>
+            <div class="flex items-stretch min-w-0">
+              <span class="w-24 sm:w-28 px-2.5 sm:px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+                Req. Date
+              </span>
+              <input
+                type="date"
+                v-model="form.requiredDeliveryDate"
+                class="w-full min-w-0 px-2 sm:px-3 py-2 bg-transparent text-xs text-slate-900 tabular-nums focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
+              />
+            </div>
+          </div>
+
+          <!-- Row 5: PO Number & Urgent Checkbox -->
+          <div class="grid grid-cols-2 divide-x divide-slate-200">
+            <div class="flex items-stretch min-w-0">
+              <span class="w-24 sm:w-28 px-2.5 sm:px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+                PO #
+              </span>
+              <input
+                type="text"
+                v-model="form.poNumber"
+                placeholder="Optional PO..."
+                class="w-full min-w-0 px-2 sm:px-3 py-2 bg-transparent text-xs text-slate-900 focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
+              />
+            </div>
+            <div class="flex items-stretch min-w-0">
+              <span class="w-24 sm:w-28 px-2.5 sm:px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+                Priority
+              </span>
+              <label class="flex-1 flex items-center gap-2 px-2.5 sm:px-3 py-2 cursor-pointer select-none hover:bg-rose-50/40">
+                <input type="checkbox" v-model="form.isUrgent" class="w-3.5 h-3.5 accent-rose-600 cursor-pointer" />
+                <span class="text-xs font-semibold text-rose-700">Urgent Order</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Row 6: Full-Width Order Note -->
+          <div class="flex items-stretch">
+            <span class="w-24 sm:w-28 px-2.5 sm:px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
+              Order Note
+            </span>
+            <input
+              type="text"
+              v-model="form.notes"
+              placeholder="Gate timing, site contact, dispatch instructions..."
+              class="w-full min-w-0 px-2.5 sm:px-3 py-2 bg-transparent text-xs text-slate-900 focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
+            />
+          </div>
+        </div>
+
+        <!-- Table 2: Order Items (Horizontally Scrollable Excel Grid) -->
+        <div class="bg-white border border-slate-300 rounded-xl overflow-hidden shadow-xs">
+          <div class="w-full overflow-x-auto">
+            <table class="w-full text-left border-collapse min-w-[980px] text-xs">
+              <thead>
+                <tr class="bg-[#1b3b5f] text-white text-xs font-semibold uppercase tracking-wide border-b border-[#152e4a]">
+                  <th class="py-2.5 px-2.5 text-right border-r border-white/15 w-10">#</th>
+                  <th class="py-2.5 px-3 text-left border-r border-white/15 min-w-[350px]">Product Name &amp; SKU</th>
+                  <th class="py-2.5 px-2.5 text-right border-r border-white/15 min-w-[84px]">Stock</th>
+                  <th class="py-2.5 px-2.5 text-right border-r border-white/15 min-w-[84px]">Qty</th>
+                  <th class="py-2.5 px-2.5 text-right border-r border-white/15 min-w-[140px]">Rate (₹)</th>
+                  <th class="py-2.5 px-2.5 text-right border-r border-white/15 min-w-[74px]">Tax %</th>
+                  <th class="py-2.5 px-2 text-center border-r border-white/15 min-w-[54px]">Incl.</th>
+                  <th class="py-2.5 px-3 text-right border-r border-white/15 min-w-[116px]">Total (₹)</th>
+                  <th class="py-2.5 px-2 text-center w-12">Del</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200 text-xs bg-white">
+                <tr
+                  v-for="(item, idx) in form.items"
+                  :key="'tbl-row-' + idx"
+                  :class="idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'"
+                  class="hover:bg-[#1b3b5f]/[0.03] transition-colors"
+                >
+                  <td class="py-2 px-2.5 text-right tabular-nums text-slate-500 border-r border-slate-200 align-middle">
+                    {{ idx + 1 }}
+                  </td>
+                  <td class="py-2 px-3 border-r border-slate-200 min-w-[350px] align-middle">
+                    <!-- Custom Item -->
+                    <div v-if="item.isCustom" class="space-y-1">
+                      <div class="flex items-center gap-2">
+                        <input
+                          type="text"
+                          v-model="item.customProductName"
+                          required
+                          placeholder="Enter custom item name..."
+                          class="w-full bg-amber-50/50 px-1.5 py-1 text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#1b3b5f] rounded"
+                        />
+                        <button
+                          type="button"
+                          @click="item.isCustom = false; item.productId = ''"
+                          class="shrink-0 text-xs font-semibold text-[#1b3b5f] hover:underline cursor-pointer"
+                        >
+                          Catalog
+                        </button>
+                      </div>
+                      <div class="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          v-model="item.customSku"
+                          placeholder="Custom SKU (optional)..."
+                          class="w-36 bg-transparent px-1.5 py-0.5 text-xs text-slate-600 focus:outline-none focus:bg-white focus:ring-1 focus:ring-slate-300 rounded"
+                        />
+                        <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold whitespace-nowrap">Not in Busy</span>
+                        <input
+                          type="text"
+                          v-model="item.itemNotes"
+                          placeholder="+ Note..."
+                          class="flex-1 min-w-0 bg-transparent px-1 py-0.5 text-xs text-slate-500 focus:outline-none focus:bg-white rounded"
+                        />
+                      </div>
+                    </div>
+
+                    <!-- Catalog / Service Item -->
+                    <div v-else class="space-y-1">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="flex-1 min-w-0">
+                          <SearchCombobox
+                            :modelValue="item.productId"
+                            @update:modelValue="val => { item.productId = val; onProductChange(idx) }"
+                            :options="item.isService ? serviceProductOptions : productOptions"
+                            :placeholder="pendingProducts && !productOptions.length ? 'Loading...' : (item.isService ? 'Search service...' : 'Search product...')"
+                            class="w-full"
+                          />
+                          <div v-if="getSelectedProduct(item.productId)" class="mt-1 leading-snug break-words">
+                            <span class="font-medium text-slate-900">{{ getSelectedProduct(item.productId)?.name }}</span>
+                            <span class="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-slate-500">
+                              <span v-if="getSelectedProduct(item.productId)?.sku">{{ getSelectedProduct(item.productId)?.sku }}</span>
+                              <span
+                                v-if="getSelectedProduct(item.productId)?.isBusySynced === false"
+                                class="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 font-semibold"
+                              >Not in Busy</span>
+                              <span
+                                v-if="item.isService || isServiceProduct(getSelectedProduct(item.productId))"
+                                class="px-1.5 py-0.2 rounded bg-[#1b3b5f]/10 text-[#1b3b5f] font-semibold"
+                              >Service</span>
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          v-if="!item.isService"
+                          type="button"
+                          @click="item.isCustom = true; item.productId = ''; item.customProductName = ''"
+                          class="shrink-0 text-xs text-slate-400 hover:text-[#1b3b5f] underline cursor-pointer mt-1"
+                        >
+                          Custom
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        v-model="item.itemNotes"
+                        placeholder="+ Add item note..."
+                        class="w-full bg-transparent px-1 py-0.5 text-xs text-slate-500 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-1 focus:ring-slate-300 rounded"
+                      />
+                    </div>
+                  </td>
+
+                  <!-- Stock -->
+                  <td class="py-2 px-2.5 text-right font-semibold tabular-nums border-r border-slate-200 align-middle whitespace-nowrap">
+                    <span v-if="item.isCustom" class="text-amber-700">Custom</span>
+                    <span v-else-if="item.isService || (getSelectedProduct(item.productId) && isServiceProduct(getSelectedProduct(item.productId)))" class="text-[#1b3b5f]">Service</span>
+                    <span
+                      v-else-if="getSelectedProduct(item.productId)"
+                      :class="(getSelectedProduct(item.productId)?.stock || 0) > 20 ? 'text-emerald-700' : (getSelectedProduct(item.productId)?.stock || 0) > 0 ? 'text-amber-700' : 'text-rose-600'"
+                    >
+                      {{ getSelectedProduct(item.productId)?.stock ?? 0 }} pcs
+                    </span>
+                    <span v-else class="text-slate-400">—</span>
+                  </td>
+
+                  <!-- Qty -->
+                  <td class="p-0 border-r border-slate-200 align-middle min-w-[84px]">
+                    <input
+                      type="number"
+                      v-model.number="item.quantity"
+                      min="1"
+                      required
+                      class="excel-num-input w-full box-border px-2.5 py-2.5 text-right text-xs text-slate-900 bg-transparent tabular-nums font-medium focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
+                    />
+                  </td>
+
+                  <!-- Rate + Calc + Last Price -->
+                  <td class="p-0 border-r border-slate-200 align-middle min-w-[140px]">
+                    <div class="flex flex-col">
+                      <div class="flex items-center">
+                        <button
+                          type="button"
+                          tabindex="-1"
+                          @click="openRateCalculator(idx)"
+                          title="Sq.ft Sheet Rate Calculator"
+                          class="ml-1.5 px-1.5 py-0.5 rounded bg-[#1b3b5f]/10 hover:bg-[#1b3b5f] text-[#1b3b5f] hover:text-white text-xs font-semibold transition cursor-pointer shrink-0"
+                        >
+                          Calc
+                        </button>
+                        <input
+                          type="number"
+                          v-model.number="item.unitPrice"
+                          min="0"
+                          step="0.01"
+                          required
+                          class="excel-num-input w-full min-w-0 box-border px-2 py-2 text-right text-xs text-slate-900 bg-transparent tabular-nums focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
+                        />
+                      </div>
+                      <div v-if="!item.isCustom && item.productId && historicalPricesMap[item.productId] && getBilledBreakdown(historicalPricesMap[item.productId])" class="px-2 pb-1 flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          @click="openHistoryModal(item)"
+                          class="text-xs text-sky-700 hover:underline tabular-nums cursor-pointer"
+                          title="View price history"
+                        >
+                          Last: {{ getBilledBreakdown(historicalPricesMap[item.productId])!.finalRateFormatted }}
+                        </button>
+                        <button
+                          type="button"
+                          @click.stop="applyHistoricalPrice(item, historicalPricesMap[item.productId])"
+                          class="px-1.5 py-0.2 rounded text-xs font-semibold cursor-pointer"
+                          :class="item.applyLastPrice ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-800 hover:bg-amber-200'"
+                        >
+                          {{ item.applyLastPrice ? '✓' : 'Apply' }}
+                        </button>
+                      </div>
+                    </div>
+                  </td>
+
+                  <!-- Tax % -->
+                  <td class="p-0 border-r border-slate-200 align-middle min-w-[74px]">
+                    <input
+                      type="number"
+                      v-model.number="item.taxRate"
+                      min="0"
+                      max="100"
+                      step="0.1"
+                      class="excel-num-input w-full box-border px-2 py-2.5 text-right text-xs text-slate-900 bg-transparent tabular-nums focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
+                    />
+                  </td>
+
+                  <!-- Tax Inclusive -->
+                  <td class="py-2 px-2 text-center border-r border-slate-200 align-middle">
+                    <input type="checkbox" v-model="item.isTaxInclusive" class="w-3.5 h-3.5 accent-[#1b3b5f] cursor-pointer" />
+                  </td>
+
+                  <!-- Line Total -->
+                  <td class="py-2 px-3 text-right text-xs font-semibold tabular-nums text-slate-900 border-r border-slate-200 align-middle whitespace-nowrap">
+                    {{ formatCurrency(getItemTotal(item)) }}
+                  </td>
+
+                  <!-- Delete -->
+                  <td class="py-2 px-2 text-center align-middle">
+                    <button
+                      type="button"
+                      @click="removeItem(idx)"
+                      class="px-1.5 py-1 rounded text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      title="Remove Row"
+                    >✕</button>
+                  </td>
+                </tr>
+
+                <tr v-if="!form.items.length">
+                  <td colspan="9" class="py-6 text-center text-xs text-slate-400">
+                    No items added yet. Click <strong>+ Add Row</strong> below.
+                  </td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="bg-slate-50 border-t-2 border-slate-300 text-xs font-semibold">
+                  <td colspan="3" class="py-2 px-3 border-r border-slate-200">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          @click="addClassicItem(false, false)"
+                          class="px-2.5 py-1 rounded-md text-xs font-semibold border border-[#1b3b5f] text-[#1b3b5f] bg-white hover:bg-[#1b3b5f]/5 transition cursor-pointer"
+                        >
+                          + Add Row
+                        </button>
+                        <button
+                          type="button"
+                          @click="addClassicItem(false, true)"
+                          class="px-2.5 py-1 rounded-md text-xs font-semibold border border-slate-300 text-slate-700 bg-white hover:bg-slate-100 transition cursor-pointer"
+                        >
+                          + Service
+                        </button>
+                        <button
+                          type="button"
+                          @click="addClassicItem(true, false)"
+                          class="px-2.5 py-1 rounded-md text-xs font-semibold border border-amber-300 text-amber-800 bg-amber-50/70 hover:bg-amber-100 transition cursor-pointer"
+                        >
+                          + Custom
+                        </button>
+                      </div>
+                      <span class="uppercase tracking-wide text-slate-600">{{ form.items.length }} items • Totals</span>
+                    </div>
+                  </td>
+                  <td class="py-2.5 px-2.5 text-right tabular-nums text-slate-900 border-r border-slate-200">
+                    {{ form.items.reduce((s, i) => s + (Number(i.quantity) || 0), 0) }}
+                  </td>
+                  <td colspan="3" class="py-2.5 px-3 text-right text-slate-500 font-normal border-r border-slate-200 tabular-nums">
+                    Subtotal: <strong class="text-slate-900 font-semibold">{{ formatCurrency(orderSummary.subtotal) }}</strong>
+                    &nbsp;•&nbsp;
+                    Tax: <strong class="text-slate-900 font-semibold">{{ formatCurrency(orderSummary.totalTax) }}</strong>
+                  </td>
+                  <td class="py-2.5 px-3 text-right font-bold tabular-nums text-[#1b3b5f] bg-[#1b3b5f]/5 border-r border-slate-200 whitespace-nowrap">
+                    {{ formatCurrency(orderSummary.grandTotal) }}
+                  </td>
+                  <td class="py-2.5 px-2"></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </form>
+    </template>
 
     <template v-else>
     <!-- Mobile Top Header -->
@@ -2493,3 +3000,15 @@ onUnmounted(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.excel-num-input::-webkit-inner-spin-button,
+.excel-num-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.excel-num-input {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+</style>
