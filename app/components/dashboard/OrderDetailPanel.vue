@@ -1743,6 +1743,7 @@ const saveEditSubItem = (addAnother = false) => {
 const editForm = ref({ 
   orderNumber: '', 
   customerId: '', 
+  salesPersonId: '',
   deliveryAddress: '', 
   paymentTerms: '', 
   notes: '', 
@@ -1752,6 +1753,33 @@ const editForm = ref({
 })
 const customersList = ref<any[]>([])
 const productsList = ref<any[]>([])
+const editUsersList = ref<any[]>([])
+const canEditCreatedBy = computed(() => ['ADMIN', 'SUPERVISOR'].includes(user.value?.role || ''))
+
+const editSalesPersonOptions = computed(() => {
+  const list = (editUsersList.value || []).filter(
+    (u: any) => u.isActive !== false && ['SALES', 'SUPERVISOR', 'ADMIN'].includes(u.role)
+  )
+  const sorted = [...list].sort((a: any, b: any) => {
+    if (a.role === 'SALES' && b.role !== 'SALES') return -1
+    if (a.role !== 'SALES' && b.role === 'SALES') return 1
+    return (a.name || '').localeCompare(b.name || '')
+  })
+  const opts = sorted.map((u: any) => ({
+    label: u.name,
+    value: u.id,
+    subtitle: u.role === 'SALES' ? 'Salesperson' : u.role
+  }))
+  const curId = editForm.value.salesPersonId
+  if (curId && !opts.some(o => o.value === curId)) {
+    opts.unshift({
+      label: order.value?.salesPerson?.name || 'Unknown',
+      value: curId,
+      subtitle: 'Current'
+    })
+  }
+  return opts
+})
 
 const initialFormState = ref('')
 const isDiscardEditModalOpen = ref(false)
@@ -1802,12 +1830,14 @@ const openEditModal = async () => {
   })
   
   try {
-    const [custRes, prodRes] = await Promise.all([
+    const [custRes, prodRes, usersRes] = await Promise.all([
       !customersList.value.length ? fetchWithVersionCache('customers_full', '/api/customers', user.value?.id) : Promise.resolve(null),
-      !productsList.value.length ? fetchWithVersionCache('products_lite_all', '/api/products?lite=1&includeNonTrade=true', user.value?.id) : Promise.resolve(null)
+      !productsList.value.length ? fetchWithVersionCache('products_lite_all', '/api/products?lite=1&includeNonTrade=true', user.value?.id) : Promise.resolve(null),
+      canEditCreatedBy.value && !editUsersList.value.length ? $fetch<any[]>('/api/users').catch(() => null) : Promise.resolve(null)
     ])
     if (custRes) customersList.value = custRes
     if (prodRes) productsList.value = prodRes
+    if (usersRes) editUsersList.value = usersRes
   } catch (err) {
     console.error("Failed to fetch dropdowns", err)
   }
@@ -1815,6 +1845,7 @@ const openEditModal = async () => {
   const newForm = {
     orderNumber: order.value.orderNumber,
     customerId: order.value.customerId,
+    salesPersonId: order.value.salesPersonId || (order.value.salesPerson as any)?.id || '',
     deliveryAddress: order.value.deliveryAddress || '',
     paymentTerms: order.value.paymentTerms || '',
     poNumber: (order.value as any).poNumber || '',
@@ -5117,7 +5148,15 @@ onUnmounted(() => {
                 </div>
                 <div>
                   <label class="block text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Created By</label>
-                  <input :value="order?.salesPerson?.name || 'Unknown'" disabled class="w-full text-sm border border-gray-200 bg-gray-50 rounded-lg p-2.5 text-gray-500 cursor-not-allowed" />
+                  <CustomSelect
+                    v-if="canEditCreatedBy"
+                    :modelValue="editForm.salesPersonId"
+                    @update:modelValue="val => editForm.salesPersonId = val"
+                    :options="editSalesPersonOptions"
+                    placeholder="Select Salesperson"
+                    class="w-full"
+                  />
+                  <input v-else :value="order?.salesPerson?.name || 'Unknown'" disabled class="w-full text-sm border border-gray-200 bg-gray-50 rounded-lg p-2.5 text-gray-500 cursor-not-allowed" />
                 </div>
                 <div>
                   <label class="block text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Customer</label>

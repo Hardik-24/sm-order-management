@@ -12,7 +12,10 @@ export default defineEventHandler(async (event) => {
   
   const existingOrder = await prisma.order.findUnique({
     where: { id },
-    include: { billingStatus: true }
+    include: {
+      billingStatus: true,
+      salesPerson: { select: { id: true, name: true } }
+    }
   })
   if (!existingOrder) throw createError({ statusCode: 404, message: 'Order not found' })
 
@@ -55,7 +58,7 @@ export default defineEventHandler(async (event) => {
   }
   
   const body = await readBody(event)
-  const { orderNumber, customerId, deliveryAddress, deliveryAddressId, paymentTerms, poNumber, requiredDeliveryDate, notes, isUrgent, vehicleMode, items } = body
+  const { orderNumber, customerId, salesPersonId, deliveryAddress, deliveryAddressId, paymentTerms, poNumber, requiredDeliveryDate, notes, isUrgent, vehicleMode, items } = body
   
   // If editing a child fulfillment batch, validate batch permission and that quantities do not exceed available master order pool
   if (existingOrder.parentOrderId) {
@@ -211,6 +214,22 @@ export default defineEventHandler(async (event) => {
   }
 
   const changeNotes: string[] = []
+  if (
+    salesPersonId &&
+    typeof salesPersonId === 'string' &&
+    salesPersonId.trim() !== '' &&
+    salesPersonId.trim() !== existingOrder.salesPersonId &&
+    ['ADMIN', 'SUPERVISOR'].includes(user.role)
+  ) {
+    const targetSalesPerson = await prisma.user.findUnique({
+      where: { id: salesPersonId.trim() },
+      select: { id: true, name: true }
+    })
+    if (targetSalesPerson) {
+      updateData.salesPersonId = targetSalesPerson.id
+      changeNotes.push(`Created By: ${existingOrder.salesPerson?.name || 'Unknown'} → ${targetSalesPerson.name}`)
+    }
+  }
   if (notes !== undefined && String(notes || '').trim() !== String(existingOrder.notes || '').trim()) {
     changeNotes.push('Notes updated')
   }
