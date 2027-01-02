@@ -4,6 +4,7 @@ export interface OtaManifest {
   url: string
   checksum?: string
   mandatory?: boolean
+  adminOnly?: boolean
   notes?: string
   minApkBuild?: number
   apkUrl?: string
@@ -97,6 +98,14 @@ export const useOtaUpdate = () => {
     try {
       const manifest = await fetchManifest(manifestUrl)
       if (!manifest?.bundleId || !manifest?.url) return
+
+      if (manifest.adminOnly) {
+        const { user, fetchUser } = useAuth()
+        if (!user.value) {
+          await fetchUser().catch(() => {})
+        }
+        if (user.value?.role !== 'ADMIN') return
+      }
 
       const current = await LiveUpdate.getCurrentBundle().catch(() => ({ bundleId: null }))
       const activeBundleId = current?.bundleId || String(config.public.capacitorBundleId || 'builtin')

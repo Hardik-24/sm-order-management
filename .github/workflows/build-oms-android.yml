@@ -7,6 +7,10 @@ on:
         description: 'Force staff to install this update (hide Later button)'
         type: boolean
         default: false
+      admin_only:
+        description: 'Only show this OTA update to ADMIN accounts'
+        type: boolean
+        default: false
       build_apk:
         description: 'Also rebuild full Android APK (latest-apk)'
         type: boolean
@@ -98,6 +102,9 @@ jobs:
             const gradle = fs.readFileSync("oms_mobile_app/android/app/build.gradle", "utf8");
             const vcMatch = gradle.match(/versionCode\s+(\d+)/);
             const minApkBuild = vcMatch ? Number(vcMatch[1]) : 4;
+            const isAdminOnly =
+              process.env.ADMIN_ONLY === "true" ||
+              /\[admin-only\]/i.test(rawMsg);
             const customMatch = rawMsg.match(/\[notes:\s*([^\]]+)\]/i);
             let notes;
             if (customMatch) {
@@ -105,7 +112,7 @@ jobs:
             } else if (/^(admin|chore|internal|ci|build|refactor)(\([^)]*\))?:/i.test(rawMsg)) {
               notes = "Performance & stability improvements";
             } else {
-              notes = rawMsg.replace(/\[mandatory\]/gi, "").trim() || "Performance & stability improvements";
+              notes = rawMsg.replace(/\[mandatory\]|\[admin-only\]/gi, "").trim() || "Performance & stability improvements";
             }
             const manifest = {
               bundleId: process.env.BUNDLE_ID,
@@ -113,6 +120,7 @@ jobs:
               url: `https://github.com/Hardik-24/sm-order-management/releases/download/ota-latest/${process.env.ZIP_NAME}`,
               checksum: process.env.CHECKSUM,
               mandatory: process.env.MANDATORY === "true",
+              adminOnly: isAdminOnly,
               minApkBuild,
               apkUrl: "https://github.com/Hardik-24/sm-order-management/releases/download/latest-apk/SM-Flow.apk",
               notes
@@ -123,6 +131,7 @@ jobs:
           BUNDLE_ID: ${{ steps.meta.outputs.bundle_id }}
           VERSION: ${{ steps.meta.outputs.version }}
           MANDATORY: ${{ steps.meta.outputs.mandatory }}
+          ADMIN_ONLY: ${{ inputs.admin_only }}
 
       - name: Publish OTA Bundle to GitHub Releases
         if: github.ref == 'refs/heads/main'
