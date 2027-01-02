@@ -66,7 +66,7 @@ function safeJson(value: unknown): string {
   )
 }
 
-// Order-only privacy-safe tools: no Busy/Tally internals, no prices/rates/amounts, no contact/tax PII.
+// Order-only privacy-safe tools: includes selling rates & order totals; no purchase costs, margins, Busy/Tally internals, or contact/tax PII.
 const TOOLS = [
   {
     name: 'get_daily_counts',
@@ -80,7 +80,7 @@ const TOOLS = [
   {
     name: 'get_orders_summary',
     description:
-      'Search or list recent OMS orders/batches with orderNumber, customer name, item/unit counts, and Packing/Billing/Delivery status (no prices or contact info).',
+      'Search or list recent OMS orders/batches with orderNumber, customer name, item/unit counts, order totalAmount, and Packing/Billing/Delivery status (no purchase costs or contact info).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -94,7 +94,7 @@ const TOOLS = [
   {
     name: 'get_order_details',
     description:
-      'Get full product names, SKUs, and quantities (ordered, approved, packed, billed) plus workflow & batch status for a specific orderNumber (no prices/rates).',
+      'Get full product names, SKUs, quantities (ordered, approved, packed, billed), selling rates/totals (unitPrice, discount, taxRate, taxAmount, totalPrice, order totalAmount), plus workflow & batch status for a specific orderNumber.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -168,6 +168,7 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
         isUrgent: true,
         isApproved: true,
         overallStatus: true,
+        totalAmount: true,
         createdAt: true,
         customer: { select: { name: true } },
         items: { select: { quantity: true } },
@@ -187,6 +188,7 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
         isUrgent: o.isUrgent,
         isApproved: o.isApproved,
         overallStatus: o.overallStatus,
+        totalAmount: Number(o.totalAmount || 0),
         createdAt: o.createdAt,
         itemCount: o.items.length,
         totalQuantity: o.items.reduce((sum, i) => sum + (i.quantity || 0), 0),
@@ -216,6 +218,7 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       batchNumber: true,
       batchCount: true,
       isBatchOnHold: true,
+      totalAmount: true,
       notes: true,
       customer: { select: { name: true } },
       packingStatus: { select: { status: true } },
@@ -229,6 +232,12 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
           approvedQuantity: true,
           packedQuantity: true,
           billedQuantity: true,
+          unitPrice: true,
+          discount: true,
+          taxRate: true,
+          taxAmount: true,
+          totalPrice: true,
+          isTaxInclusive: true,
           isPacked: true,
           isShortClosed: true,
           itemNotes: true
@@ -240,6 +249,7 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
           orderNumber: true,
           batchNumber: true,
           isBatchOnHold: true,
+          totalAmount: true,
           packingStatus: { select: { status: true } },
           billingStatus: { select: { status: true, invoiceNumber: true } },
           deliveryStatus: { select: { status: true, ackReceived: true } }
@@ -277,6 +287,7 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       batchNumber: order.batchNumber,
       batchCount: order.batchCount,
       isBatchOnHold: order.isBatchOnHold,
+      totalAmount: Number(order.totalAmount || 0),
       notes: order.notes,
       packingStatus: order.packingStatus?.status || 'PENDING',
       billingStatus: order.billingStatus?.status || 'PENDING',
@@ -284,11 +295,19 @@ async function executeTool(name: string, args: Record<string, any> = {}) {
       deliveryStatus: order.deliveryStatus?.status || 'PENDING',
       ackReceived: order.deliveryStatus?.ackReceived ?? false,
       totalQuantity: order.items.reduce((sum, i) => sum + (i.quantity || 0), 0),
-      items: order.items,
+      items: order.items.map((i) => ({
+        ...i,
+        unitPrice: Number(i.unitPrice || 0),
+        discount: Number(i.discount || 0),
+        taxRate: Number(i.taxRate || 0),
+        taxAmount: Number(i.taxAmount || 0),
+        totalPrice: Number(i.totalPrice || 0)
+      })),
       batches: order.batches.map((b) => ({
         orderNumber: b.orderNumber,
         batchNumber: b.batchNumber,
         isBatchOnHold: b.isBatchOnHold,
+        totalAmount: Number(b.totalAmount || 0),
         packingStatus: b.packingStatus?.status || 'PENDING',
         billingStatus: b.billingStatus?.status || 'PENDING',
         invoiceNumber: b.billingStatus?.invoiceNumber || null,
