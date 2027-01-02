@@ -221,11 +221,17 @@ const addressOptions = computed(() => {
     }
     return []
   }
-  return selectedCustomer.value.addresses.map((addr: any) => ({
-    label: `${addr.label}${addr.isDefault ? ' (Default)' : ''}`,
-    value: addr.id,
-    addressLine: [addr.addressLine, addr.city, addr.state, addr.pincode].filter(Boolean).join(', ')
-  }))
+  return selectedCustomer.value.addresses.map((addr: any) => {
+    const cleanLabel = (addr.label || 'Address')
+      .replace(/\s*\(Main Showroom\s*\/\s*Billing\)/i, '')
+      .replace(/\s*\(Main Showroom\)/i, '')
+      .trim()
+    return {
+      label: `${cleanLabel}${addr.isDefault ? ' (Default)' : ''}`,
+      value: addr.id,
+      addressLine: [addr.addressLine, addr.city, addr.state, addr.pincode].filter(Boolean).join(', ')
+    }
+  })
 })
 
 const productMap = computed(() => {
@@ -1167,18 +1173,18 @@ onUnmounted(() => {
                   class="w-full"
                 />
               </div>
-              <input
-                type="text"
+              <textarea
+                rows="2"
                 v-model="form.deliveryAddress"
                 :required="!isCustomCustomer"
                 placeholder="Delivery address, site or landmark..."
-                class="w-full min-w-0 px-2 sm:px-3 py-2 bg-transparent text-xs text-slate-900 focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
-              />
+                class="w-full min-w-0 px-2 sm:px-3 py-1.5 bg-transparent text-xs leading-snug text-slate-900 resize-none focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
+              ></textarea>
             </div>
           </div>
 
-          <!-- Row 3: Salesperson & Dispatch Mode -->
-          <div class="grid grid-cols-2 divide-x divide-slate-200">
+          <!-- Row 3: Salesperson & Dispatch Mode (1 col on mobile, 2 cols on desktop) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
             <div class="flex items-stretch min-w-0">
               <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
                 <span class="sm:hidden">Sales</span>
@@ -1226,8 +1232,8 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Row 4: Payment Terms & Required Date -->
-          <div class="grid grid-cols-2 divide-x divide-slate-200">
+          <!-- Row 4: Payment Terms & Required Date (1 col on mobile, 2 cols on desktop) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
             <div class="flex items-stretch min-w-0">
               <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
                 Terms<span class="text-rose-600 ml-0.5">*</span>
@@ -1256,8 +1262,8 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Row 5: PO Number & Urgent Checkbox -->
-          <div class="grid grid-cols-2 divide-x divide-slate-200">
+          <!-- Row 5: PO Number & Urgent Checkbox (1 col on mobile, 2 cols on desktop) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
             <div class="flex items-stretch min-w-0">
               <span class="w-[84px] sm:w-28 px-2 sm:px-3 py-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-600 bg-slate-100 border-r border-slate-200 shrink-0 flex items-center whitespace-nowrap">
                 PO #
@@ -1300,16 +1306,16 @@ onUnmounted(() => {
           <div class="w-full overflow-x-auto">
             <table class="w-full text-left border-collapse min-w-[980px] text-xs">
               <thead>
-                <tr class="bg-[#1b3b5f] text-white text-xs font-semibold uppercase tracking-wide border-b border-[#152e4a]">
-                  <th class="py-2.5 px-2.5 text-right border-r border-white/15 w-10">#</th>
-                  <th class="py-2.5 px-3 text-left border-r border-white/15 min-w-[350px]">Product Name &amp; SKU</th>
-                  <th class="py-2.5 px-2.5 text-right border-r border-white/15 min-w-[84px]">Stock</th>
-                  <th class="py-2.5 px-2.5 text-right border-r border-white/15 min-w-[84px]">Qty</th>
-                  <th class="py-2.5 px-2.5 text-right border-r border-white/15 min-w-[140px]">Rate (₹)</th>
-                  <th class="py-2.5 px-2.5 text-right border-r border-white/15 min-w-[74px]">Tax %</th>
-                  <th class="py-2.5 px-2 text-center border-r border-white/15 min-w-[54px]">Incl.</th>
-                  <th class="py-2.5 px-3 text-right border-r border-white/15 min-w-[116px]">Total (₹)</th>
-                  <th class="py-2.5 px-2 text-center w-12">Del</th>
+                <tr class="bg-[#1b3b5f] text-white text-[11px] font-semibold uppercase tracking-wide border-b border-[#152e4a]">
+                  <th class="py-2 px-2 text-right border-r border-white/15 w-9">#</th>
+                  <th class="py-2 px-2.5 text-left border-r border-white/15 min-w-[320px]">Product Name &amp; SKU</th>
+                  <th class="py-2 px-2 text-right border-r border-white/15 min-w-[76px]">Stock</th>
+                  <th class="py-2 px-2 text-right border-r border-white/15 min-w-[76px]">Qty</th>
+                  <th class="py-2 px-2 text-right border-r border-white/15 min-w-[132px]">Rate (₹)</th>
+                  <th class="py-2 px-2 text-right border-r border-white/15 min-w-[68px]">Tax %</th>
+                  <th class="py-2 px-1.5 text-center border-r border-white/15 min-w-[48px]">Incl.</th>
+                  <th class="py-2 px-2.5 text-right border-r border-white/15 min-w-[106px]">Total (₹)</th>
+                  <th class="py-2 px-1.5 text-center w-10">Del</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-200 text-xs bg-white">
@@ -1319,92 +1325,90 @@ onUnmounted(() => {
                   :class="idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'"
                   class="hover:bg-[#1b3b5f]/[0.03] transition-colors"
                 >
-                  <td class="py-2 px-2.5 text-right tabular-nums text-slate-500 border-r border-slate-200 align-middle">
+                  <td class="py-1.5 px-2 text-right tabular-nums text-slate-500 border-r border-slate-200 align-middle">
                     {{ idx + 1 }}
                   </td>
-                  <td class="py-2 px-3 border-r border-slate-200 min-w-[350px] align-middle">
+                  <td class="p-0 border-r border-slate-200 min-w-[320px] align-middle">
                     <!-- Custom Item -->
-                    <div v-if="item.isCustom" class="space-y-1">
-                      <div class="flex items-center gap-2">
+                    <div v-if="item.isCustom" class="flex flex-col">
+                      <div class="flex items-center">
                         <input
                           type="text"
                           v-model="item.customProductName"
                           required
                           placeholder="Enter custom item name..."
-                          class="w-full bg-amber-50/50 px-1.5 py-1 text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#1b3b5f] rounded"
+                          class="flex-1 min-w-0 bg-amber-50/50 px-2 py-1.5 text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
                         />
                         <button
                           type="button"
                           @click="item.isCustom = false; item.productId = ''"
-                          class="shrink-0 text-xs font-semibold text-[#1b3b5f] hover:underline cursor-pointer"
+                          class="shrink-0 px-2 py-1.5 text-[11px] font-semibold text-[#1b3b5f] hover:underline cursor-pointer border-l border-slate-200"
                         >
                           Catalog
                         </button>
                       </div>
-                      <div class="flex items-center gap-1.5">
+                      <div class="flex items-center gap-1.5 px-2 pb-1 text-[11px] border-t border-slate-100">
                         <input
                           type="text"
                           v-model="item.customSku"
-                          placeholder="Custom SKU (optional)..."
-                          class="w-36 bg-transparent px-1.5 py-0.5 text-xs text-slate-600 focus:outline-none focus:bg-white focus:ring-1 focus:ring-slate-300 rounded"
+                          placeholder="SKU (optional)"
+                          class="w-28 bg-transparent py-0.5 text-[11px] text-slate-600 focus:outline-none"
                         />
-                        <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold whitespace-nowrap">Not in Busy</span>
+                        <span class="px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-semibold whitespace-nowrap">Not in Busy</span>
                         <input
                           type="text"
                           v-model="item.itemNotes"
                           placeholder="+ Note..."
-                          class="flex-1 min-w-0 bg-transparent px-1 py-0.5 text-xs text-slate-500 focus:outline-none focus:bg-white rounded"
+                          class="flex-1 min-w-0 bg-transparent py-0.5 text-[11px] text-slate-500 focus:outline-none"
                         />
                       </div>
                     </div>
 
                     <!-- Catalog / Service Item -->
-                    <div v-else class="space-y-1">
-                      <div class="flex items-start justify-between gap-2">
-                        <div class="flex-1 min-w-0">
-                          <SearchCombobox
-                            :modelValue="item.productId"
-                            @update:modelValue="val => { item.productId = val; onProductChange(idx) }"
-                            :options="item.isService ? serviceProductOptions : productOptions"
-                            :placeholder="pendingProducts && !productOptions.length ? 'Loading...' : (item.isService ? 'Search service...' : 'Search product...')"
-                            :tableCell="true"
-                            class="w-full border border-slate-200 rounded"
-                          />
-                          <div v-if="getSelectedProduct(item.productId)" class="mt-1 leading-snug break-words">
-                            <span class="font-medium text-slate-900">{{ getSelectedProduct(item.productId)?.name }}</span>
-                            <span class="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-slate-500">
-                              <span v-if="getSelectedProduct(item.productId)?.sku">{{ getSelectedProduct(item.productId)?.sku }}</span>
-                              <span
-                                v-if="getSelectedProduct(item.productId)?.isBusySynced === false"
-                                class="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 font-semibold"
-                              >Not in Busy</span>
-                              <span
-                                v-if="item.isService || isServiceProduct(getSelectedProduct(item.productId))"
-                                class="px-1.5 py-0.2 rounded bg-[#1b3b5f]/10 text-[#1b3b5f] font-semibold"
-                              >Service</span>
-                            </span>
-                          </div>
-                        </div>
+                    <div v-else class="flex flex-col">
+                      <div class="flex items-center">
+                        <SearchCombobox
+                          :modelValue="item.productId"
+                          @update:modelValue="val => { item.productId = val; onProductChange(idx) }"
+                          :options="item.isService ? serviceProductOptions : productOptions"
+                          :placeholder="pendingProducts && !productOptions.length ? 'Loading...' : (item.isService ? 'Search service...' : 'Search product...')"
+                          :tableCell="true"
+                          class="flex-1 min-w-0"
+                        />
                         <button
                           v-if="!item.isService"
                           type="button"
                           @click="item.isCustom = true; item.productId = ''; item.customProductName = ''"
-                          class="shrink-0 text-xs text-slate-400 hover:text-[#1b3b5f] underline cursor-pointer mt-1"
+                          class="shrink-0 px-2 py-1.5 text-[11px] text-slate-400 hover:text-[#1b3b5f] hover:underline cursor-pointer border-l border-slate-100"
                         >
                           Custom
                         </button>
                       </div>
-                      <input
-                        type="text"
-                        v-model="item.itemNotes"
-                        placeholder="+ Add item note..."
-                        class="w-full bg-transparent px-1 py-0.5 text-xs text-slate-500 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-1 focus:ring-slate-300 rounded"
-                      />
+                      <div class="flex items-center gap-1.5 px-2 pb-1 border-t border-slate-100/80">
+                        <span
+                          v-if="getSelectedProduct(item.productId)?.sku && getSelectedProduct(item.productId)?.sku !== getSelectedProduct(item.productId)?.name"
+                          class="text-[11px] font-mono text-slate-500 shrink-0"
+                        >{{ getSelectedProduct(item.productId)?.sku }}</span>
+                        <span
+                          v-if="getSelectedProduct(item.productId)?.isBusySynced === false"
+                          class="px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-semibold shrink-0"
+                        >Not in Busy</span>
+                        <span
+                          v-if="item.isService || isServiceProduct(getSelectedProduct(item.productId))"
+                          class="px-1 py-0.2 rounded bg-[#1b3b5f]/10 text-[#1b3b5f] text-[10px] font-semibold shrink-0"
+                        >Service</span>
+                        <input
+                          type="text"
+                          v-model="item.itemNotes"
+                          placeholder="+ Note..."
+                          class="flex-1 min-w-0 bg-transparent py-0.5 text-[11px] text-slate-500 placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </div>
                     </div>
                   </td>
 
                   <!-- Stock -->
-                  <td class="py-2 px-2.5 text-right font-semibold tabular-nums border-r border-slate-200 align-middle whitespace-nowrap">
+                  <td class="py-1.5 px-2 text-right font-semibold tabular-nums border-r border-slate-200 align-middle whitespace-nowrap">
                     <span v-if="item.isCustom" class="text-amber-700">Custom</span>
                     <span v-else-if="item.isService || (getSelectedProduct(item.productId) && isServiceProduct(getSelectedProduct(item.productId)))" class="text-[#1b3b5f]">Service</span>
                     <span
@@ -1417,18 +1421,18 @@ onUnmounted(() => {
                   </td>
 
                   <!-- Qty -->
-                  <td class="p-0 border-r border-slate-200 align-middle min-w-[84px]">
+                  <td class="p-0 border-r border-slate-200 align-middle min-w-[76px]">
                     <input
                       type="number"
                       v-model.number="item.quantity"
                       min="1"
                       required
-                      class="excel-num-input w-full box-border px-2.5 py-2.5 text-right text-xs text-slate-900 bg-transparent tabular-nums font-medium focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
+                      class="excel-num-input w-full box-border px-2 py-2 text-right text-xs text-slate-900 bg-transparent tabular-nums font-medium focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
                     />
                   </td>
 
                   <!-- Rate + Calc + Last Price -->
-                  <td class="p-0 border-r border-slate-200 align-middle min-w-[140px]">
+                  <td class="p-0 border-r border-slate-200 align-middle min-w-[132px]">
                     <div class="flex flex-col">
                       <div class="flex items-center">
                         <button
@@ -1436,7 +1440,7 @@ onUnmounted(() => {
                           tabindex="-1"
                           @click="openRateCalculator(idx)"
                           title="Sq.ft Sheet Rate Calculator"
-                          class="ml-1.5 px-1.5 py-0.5 rounded bg-[#1b3b5f]/10 hover:bg-[#1b3b5f] text-[#1b3b5f] hover:text-white text-xs font-semibold transition cursor-pointer shrink-0"
+                          class="ml-1.5 px-1.5 py-0.5 rounded bg-[#1b3b5f]/10 hover:bg-[#1b3b5f] text-[#1b3b5f] hover:text-white text-[11px] font-semibold transition cursor-pointer shrink-0"
                         >
                           Calc
                         </button>
@@ -1446,14 +1450,14 @@ onUnmounted(() => {
                           min="0"
                           step="0.01"
                           required
-                          class="excel-num-input w-full min-w-0 box-border px-2 py-2 text-right text-xs text-slate-900 bg-transparent tabular-nums focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
+                          class="excel-num-input w-full min-w-0 box-border px-2 py-1.5 text-right text-xs text-slate-900 bg-transparent tabular-nums focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
                         />
                       </div>
                       <div v-if="!item.isCustom && item.productId && historicalPricesMap[item.productId] && getBilledBreakdown(historicalPricesMap[item.productId])" class="px-2 pb-1 flex items-center justify-end gap-1.5">
                         <button
                           type="button"
                           @click="openHistoryModal(item)"
-                          class="text-xs text-sky-700 hover:underline tabular-nums cursor-pointer"
+                          class="text-[11px] text-sky-700 hover:underline tabular-nums cursor-pointer"
                           title="View price history"
                         >
                           Last: {{ getBilledBreakdown(historicalPricesMap[item.productId])!.finalRateFormatted }}
@@ -1461,7 +1465,7 @@ onUnmounted(() => {
                         <button
                           type="button"
                           @click.stop="applyHistoricalPrice(item, historicalPricesMap[item.productId])"
-                          class="px-1.5 py-0.2 rounded text-xs font-semibold cursor-pointer"
+                          class="px-1.5 py-0.2 rounded text-[10px] font-semibold cursor-pointer"
                           :class="item.applyLastPrice ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-800 hover:bg-amber-200'"
                         >
                           {{ item.applyLastPrice ? '✓' : 'Apply' }}
@@ -1471,33 +1475,33 @@ onUnmounted(() => {
                   </td>
 
                   <!-- Tax % -->
-                  <td class="p-0 border-r border-slate-200 align-middle min-w-[74px]">
+                  <td class="p-0 border-r border-slate-200 align-middle min-w-[68px]">
                     <input
                       type="number"
                       v-model.number="item.taxRate"
                       min="0"
                       max="100"
                       step="0.1"
-                      class="excel-num-input w-full box-border px-2 py-2.5 text-right text-xs text-slate-900 bg-transparent tabular-nums focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
+                      class="excel-num-input w-full box-border px-2 py-1.5 text-right text-xs text-slate-900 bg-transparent tabular-nums focus:outline-none focus:bg-[#1b3b5f]/5 focus:ring-1 focus:ring-inset focus:ring-[#1b3b5f]"
                     />
                   </td>
 
                   <!-- Tax Inclusive -->
-                  <td class="py-2 px-2 text-center border-r border-slate-200 align-middle">
+                  <td class="py-1.5 px-1.5 text-center border-r border-slate-200 align-middle">
                     <input type="checkbox" v-model="item.isTaxInclusive" class="w-3.5 h-3.5 accent-[#1b3b5f] cursor-pointer" />
                   </td>
 
                   <!-- Line Total -->
-                  <td class="py-2 px-3 text-right text-xs font-semibold tabular-nums text-slate-900 border-r border-slate-200 align-middle whitespace-nowrap">
+                  <td class="py-1.5 px-2.5 text-right text-xs font-semibold tabular-nums text-slate-900 border-r border-slate-200 align-middle whitespace-nowrap">
                     {{ formatCurrency(calculateItemTotals(item).total) }}
                   </td>
 
                   <!-- Delete -->
-                  <td class="py-2 px-2 text-center align-middle">
+                  <td class="py-1.5 px-1.5 text-center align-middle">
                     <button
                       type="button"
                       @click="removeItem(idx)"
-                      class="px-1.5 py-1 rounded text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      class="px-1.5 py-0.5 rounded text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
                       title="Remove Row"
                     >✕</button>
                   </td>

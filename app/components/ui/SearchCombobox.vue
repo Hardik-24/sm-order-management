@@ -104,20 +104,23 @@
             v-for="(option, index) in filteredOptions"
             :key="option.value"
             @click="selectOption(option)"
-            class="p-2.5 rounded-xl cursor-pointer flex flex-col justify-center transition-all duration-100"
-            :class="{
-              'bg-[#1b3b5f]/10 text-[#1b3b5f] font-bold border-l-4 border-l-[#1b3b5f]': String(modelValue) === String(option.value),
-              'bg-slate-100 text-slate-900': focusedIndex === index && String(modelValue) !== String(option.value),
-              'hover:bg-slate-50 text-slate-800': focusedIndex !== index && String(modelValue) !== String(option.value)
-            }"
+            class="cursor-pointer flex flex-col justify-center transition-all duration-100"
+            :class="[
+              tableCell ? 'p-2 rounded-lg' : 'p-2.5 rounded-xl',
+              {
+                'bg-[#1b3b5f]/10 text-[#1b3b5f] font-bold border-l-4 border-l-[#1b3b5f]': String(modelValue) === String(option.value),
+                'bg-slate-100 text-slate-900': focusedIndex === index && String(modelValue) !== String(option.value),
+                'hover:bg-slate-50 text-slate-800': focusedIndex !== index && String(modelValue) !== String(option.value)
+              }
+            ]"
             @mouseenter="focusedIndex = index"
           >
             <!-- Line 1: Primary Label & Badges -->
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
                 <span
-                  class="truncate leading-snug"
-                  :class="tableCell ? 'text-xs font-medium' : 'text-xs sm:text-sm font-extrabold tracking-tight'"
+                  class="leading-snug"
+                  :class="tableCell ? 'text-xs font-medium whitespace-normal break-words' : 'text-xs sm:text-sm font-extrabold tracking-tight truncate'"
                 >
                   {{ option.label }}
                 </span>
